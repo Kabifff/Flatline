@@ -1,0 +1,5 @@
+<!-- A battery with one sliver of charge left. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M9,1h6v2h2a2,2 0,0 1,2 2v16a2,2 0,0 1,-2 2H7a2,2 0,0 1,-2 -2V5a2,2 0,0 1,2 -2h2zM7,5v16h10V5z" />
+    <path android:fillColor="#FBB315" android:pathData="M8.5,17h7v2.5h-7z" />
+</vector>
