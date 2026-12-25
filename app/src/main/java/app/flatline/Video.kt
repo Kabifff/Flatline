@@ -60,7 +60,7 @@ object Video {
         try {
             configure(c, encoderFormat(mime, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible, 20_000_000)) { c.configure(it, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }
             c.start(); this.info = c.name
-            val t0 = System.nanoTime(); var fed = 0; var got = 0; val quiet = 5_000_000_000L; var last = t0
+            val t0 = System.nanoTime(); var fed = 0; var got = 0; val quiet = 10_000_000_000L; var last = t0
             while (!stop()) {
                 val over = System.nanoTime() - t0 >= ms * 1_000_000L && got >= CLIP
                 if (over) break
@@ -99,7 +99,7 @@ object Video {
                 if (i >= 0) { val f = k.frames[(fed % k.frames.size).toInt()]; c.getInputBuffer(i)!!.run { clear(); put(f) }; c.queueInputBuffer(i, 0, f.size, fed * 1_000_000L / FPS, if (k.key[(fed % k.frames.size).toInt()]) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0); fed++ }
                 val o = c.dequeueOutputBuffer(info, 1000)
                 if (o >= 0) { last = System.nanoTime(); if (!onFrame(c, o, info.presentationTimeUs)) return }
-                check(System.nanoTime() - last < 5_000_000_000L) { "Decoder stopped responding" }
+                check(System.nanoTime() - last < 10_000_000_000L) { "Decoder stopped responding" }
             }
         } finally { runCatching { c.stop() }; c.release(); done.countDown(); releasing.compareAndSet(done, null) }
     }

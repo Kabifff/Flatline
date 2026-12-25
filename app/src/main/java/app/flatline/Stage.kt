@@ -20,9 +20,9 @@ object Stage {
     @Volatile var video: Surface? = null
     @Volatile var web: BenchWeb? = null
 
-    /** Waits for the view to appear. Null when the app is not on screen. */
+    /** Waits for the view to appear. Null when the app is not on screen, allowing a moment for the screen to open at the start of a run. */
     fun <T> await(stop: () -> Boolean, get: () -> T?): T? {
-        repeat(100) { get()?.let { return it }; if (stop() || Gpu.view == null) return null; Thread.sleep(50) }
+        repeat(300) { i -> get()?.let { return it }; if (stop() || (i > 60 && Gpu.view == null)) return null; Thread.sleep(50) }
         return null
     }
 }
