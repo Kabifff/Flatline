@@ -3,8 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-// Optional features, both off in a plain build. See README.
-val npu = providers.gradleProperty("npu").orNull == "true"
+// Optional: the address of the leaderboard server. See README.
 val leaderboard = providers.gradleProperty("leaderboardUrl").getOrElse("")
 android {
     namespace = "app.flatline"
@@ -21,20 +20,23 @@ android {
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.31.6" } }
+    // The release key comes from the environment, so it is never in the repository. See README, "Releasing".
+    val keystore = providers.environmentVariable("FLATLINE_KEYSTORE_FILE").orNull
+    signingConfigs { if (keystore != null) create("release") {
+        storeFile = file(keystore)
+        storePassword = providers.environmentVariable("FLATLINE_KEYSTORE_PASSWORD").orNull
+        keyAlias = providers.environmentVariable("FLATLINE_KEY_ALIAS").orNull
+        keyPassword = providers.environmentVariable("FLATLINE_KEY_PASSWORD").orNull
+    } }
     buildTypes { release {
-            isMinifyEnabled = false
-            // Lets you install release builds directly. Use your own key before publishing.
-            signingConfig = signingConfigs.getByName("debug")
-        } }
+        isMinifyEnabled = false
+        // Without the release key, builds use your own debug key so that they can still be installed.
+        signingConfig = signingConfigs.getByName(if (keystore != null) "release" else "debug")
+    } }
+    // Leaves out Google's encrypted dependency list, which nobody but Google can read.
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
-    sourceSets["main"].run { java.srcDir(if (npu) "src/npu/java" else "src/nonpu/java"); if (npu) assets.srcDir("src/npu/assets") }
-    androidResources { noCompress += "tflite" }
-    if (npu) packaging { jniLibs {
-        useLegacyPackaging = true // the NPU loads its own library from a real file
-        // Keep the Hexagon versions in Galaxy S22 to S26; the rest would add 150 MB.
-        excludes += listOf("**/libQnnGpu.so", "**/libQnnDsp*.so", "**/libQnnHtpV68*.so", "**/libQnnHtpV85*.so")
-    } }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
@@ -42,11 +44,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.core:core-ktx:1.17.0")
-    if (npu) {
-        implementation("com.google.ai.edge.litert:litert:1.4.2")
-        implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
-        implementation("com.qualcomm.qti:qnn-litert-delegate:2.53.0")
-    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }

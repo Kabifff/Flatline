@@ -1,19 +1,52 @@
-# Flatline
+<div align="center">
 
-An Android stress test that runs until the battery dies, then scores the phone after it is charged and restarted.
+<img src="docs/banner.svg" alt="Flatline: drain it to zero, then see how it scored" width="100%">
+
+**An Android stress test that runs until the battery dies, then scores the phone after it is charged and restarted.**
+
+[![Latest release](https://img.shields.io/github/v/release/Kabifff/Flatline?style=for-the-badge&label=release&color=FBB315&labelColor=191919)](https://github.com/Kabifff/Flatline/releases/latest)
+[![Android 11+](https://img.shields.io/badge/Android-11%2B-FBB315?style=for-the-badge&logo=android&logoColor=white&labelColor=191919)](#-download)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-FBB315?style=for-the-badge&labelColor=191919)](LICENSE)
+
+### [⬇️ Download the latest APK](https://github.com/Kabifff/Flatline/releases/latest/download/Flatline.apk)
+
+[Drain test](#-running-a-drain-test) · [Profiles](#-drain-profiles) · [Score](#-score) · [Coverage](#-coverage) · [Safety](#-safety) · [Automation](#-automation) · [Building](#-building) · [License](#-license)
+
+</div>
+
+---
+
+| 🪫 Drain to zero | 🧾 Survives power loss | 🏁 One score | 🔓 No paywall |
+|:---:|:---:|:---:|:---:|
+| Loops CPU, GPU, memory, storage, video, web and AI tests until the phone switches off | Logs to storage every 5 seconds with checksums, then picks up after the restart | Combines performance, endurance and stability | GPLv3, with no feature behind a payment |
+
+## 📲 Download
+
+| | |
+|---|---|
+| **Newest APK** | [**Download Flatline.apk**](https://github.com/Kabifff/Flatline/releases/latest/download/Flatline.apk) |
+| **What changed** | [Latest release notes](https://github.com/Kabifff/Flatline/releases/latest) |
+| **Older versions** | [All releases](https://github.com/Kabifff/Flatline/releases) |
+| **Needs** | Android 11 or later on an arm64 phone |
+
+> [!TIP]
+> The download link always gives you the newest version. Open the file on your phone, and allow your browser to install
+> apps if Android asks.
+
 The first target is the **Galaxy S26 Ultra 512 GB** (SM-S948x). The S22 to S26 phones are recognised by name, and other
 arm64 phones on Android 11 or later can run it too.
 
-## Running a drain test
+## 🔋 Running a drain test
 
 1. Charge to 100%, unplug, turn on airplane mode, and turn off Power saving.
 2. Allow notifications, and set the app's battery use to **Unrestricted** so One UI doesn't put it to sleep.
 3. Start **Drain to zero**, choose what to drain by, and leave the app on screen, on a hard, open surface. Stay nearby.
 4. When the phone has switched itself off, charge it, turn it on and **unlock it**. The score arrives as a notification.
 
-Android only tells apps about a restart after the first unlock. If you force-stopped the app, open it once instead.
+> [!IMPORTANT]
+> Android only tells apps about a restart after the first unlock. If you force-stopped the app, open it once instead.
 
-## Drain profiles
+## 🎮 Drain profiles
 
 | Profile | What runs | Measured |
 |---|---|---|
@@ -28,20 +61,20 @@ Each profile has its own score. Scores from different profiles can't be compared
 After a drain is scored, the app logs the **recharge** up to 100% (turn this off in Settings). It starts at whatever
 level the phone could boot from, not at 0%. **Recharge log** can also be started by hand.
 
-## How it survives the battery dying
+## 🧾 How it survives the battery dying
 
 Every 5 seconds, and after every test, a line is appended to a log and forced to storage (`fsync`) with a checksum.
 A line torn by the power loss is detected and dropped. After the restart, the app sees that the phone's boot counter has
 changed, and checks how the run ended: last level 5% or lower counts as drained; a restart at 60% does not.
 
-## Score
+## 🏁 Score
 
-Torture: `1000 x performance^0.45 x endurance^0.35 x (stability / reference)^0.20`
+Torture: `1000 × performance^0.45 × endurance^0.35 × (stability / reference)^0.20`
 
-Other profiles: `1000 x performance^0.25 x endurance^0.65 x (stability / reference)^0.10`
+Other profiles: `1000 × performance^0.25 × endurance^0.65 × (stability / reference)^0.10`
 
-- **Performance**: weighted geometric mean of the measurements, averaged over every loop. Ray tracing and NPU results are shown
-  but not scored, because not every phone or build has them.
+- **Performance**: weighted geometric mean of the measurements, averaged over every loop. Ray tracing results are shown but
+  not scored, because not every phone has it.
 - **Endurance**: time under load. Charging, cooling pauses and gaps in the log don't count.
 - **Stability**: slow loops as a share of fast loops (5th against 95th percentile).
 
@@ -50,7 +83,7 @@ saving, left the screen, skipped a scored test, got a calculation wrong, or did 
 
 Version 0.2 scores (scoring version 2) are not comparable with version 0.1 scores.
 
-## Other findings
+### Other findings
 
 - **Slowdown**: in plain words, when the phone slowed, by how much, how hot it was, and which part slowed most.
 - **Error check**: each loop repeats calculations with known answers on every CPU core, in memory and on the GPU. Any wrong
@@ -62,15 +95,19 @@ Version 0.2 scores (scoring version 2) are not comparable with version 0.1 score
 
 ### Calibration: do this first
 
-The reference values in `Model.kt` and `Scoring.kt` are **estimates**, not measurements from an S26 Ultra. Until one is
-measured, compare runs with each other, not with 1,000. After a clean drain on the 512 GB S26 Ultra, open the result and
-choose **Make this run the 1,000-point reference**. Every saved run is re-scored. To ship that reference to
-other phones, copy the averages from the exported JSON into the source.
+> [!WARNING]
+> The reference values in `Model.kt` and `Scoring.kt` are **estimates**, not measurements from an S26 Ultra. Until one is
+> measured, compare runs with each other, not with 1,000. After a clean drain on the 512 GB S26 Ultra, open the result and
+> choose **Make this run the 1,000-point reference**. Every saved run is re-scored. To ship that reference to
+> other phones, copy the averages from the exported JSON into the source.
 
-## Coverage against ten well-known benchmark apps
+## 📊 Coverage
 
 There is no official top ten; this is a selection. These are original implementations of the same *kinds* of test. No
 code, scenes or scores come from those apps, and results are not interchangeable with theirs.
+
+<details>
+<summary><b>Compare with ten well-known benchmark apps</b></summary>
 
 | App | What it offers, including paid tiers | Here |
 |---|---|---|
@@ -80,21 +117,25 @@ code, scenes or scores come from those apps, and results are not interchangeable
 | PCMark | Everyday work, battery life, storage and SQLite; Pro: adb automation | Yes, with web pages and video encoding; no video editing app |
 | GFXBench | Off-screen 3D, battery and stability | Yes |
 | CPU Throttling Test | Long multi-thread runs with a chart | Yes, any length up to the whole battery |
-| PassMark PerformanceTest | CPU, disk, memory, 3D, result comparison | Yes; the leaderboard needs a server, see below |
+| PassMark PerformanceTest | CPU, disk, memory, 3D, result comparison | Yes, with an online leaderboard |
 | AndroBench | Sequential and random storage, SQLite | Yes |
-| Geekbench AI | AI inference | CPU; NPU in the optional build. **No GPU inference** |
-| Burnout Benchmark | Everything at once, power draw, heat | CPU and GPU together; the NPU is tested on its own |
+| Geekbench AI | AI inference | CPU only. **No NPU or GPU inference** |
+| Burnout Benchmark | Everything at once, power draw, heat | CPU and GPU together. **No NPU load** |
 
+</details>
+
+**Not included:** NPU tests. They need chip makers' proprietary libraries, which can't be part of a GPL app.
 No feature is behind a payment.
 
-## Safety
+## 🔥 Safety
 
-The test pauses if the battery reaches 50 °C or Android reports a critical heat state, and continues below 46 °C.
-The app uses the internet only for the leaderboard, and the camera only for the camera profile.
-Storage tests write about 80 MB per loop plus a small database, so a whole drain writes a few GB.
-Full drains wear a battery slightly; don't run them daily.
+> [!CAUTION]
+> The test pauses if the battery reaches 50 °C or Android reports a critical heat state, and continues below 46 °C.
+> The app uses the internet only for the leaderboard, and the camera only for the camera profile.
+> Storage tests write about 80 MB per loop plus a small database, so a whole drain writes a few GB.
+> Full drains wear a battery slightly; don't run them daily.
 
-## Automation
+## 🤖 Automation
 
 Turn on **Settings > Allow adb automation**, then:
 
@@ -111,7 +152,7 @@ adb pull /sdcard/Android/data/app.flatline/files/results
 
 Use wireless debugging for drains: a USB cable charges the phone.
 
-## Building
+## 🔨 Building
 
 Needs JDK 17 or later, Android SDK 36, NDK 28.2.13676358 and CMake 3.31.6. Android Studio offers to install them.
 
@@ -137,20 +178,18 @@ g++ -O2 -std=c++17 -pthread -I app/src/main/cpp native-test/vktest.cpp app/src/m
 After changing a shader, run `app/src/main/cpp/shaders/build.sh`. After changing scoring, run the unit tests once with
 `WRITE_FIXTURES=1` so the server gets the same formula.
 
-### NPU test
+### Releasing
 
-```bash
-./gradlew assembleRelease -Pnpu=true
-```
+GitHub builds, tests and publishes the app. To release, raise `versionCode` and `versionName` in `app/build.gradle.kts` and
+push to `main`. The APK keeps the name `Flatline.apk`, so the download link above always gives the newest version.
 
-This adds an int8 image network on the Hexagon NPU in Galaxy phones with Snapdragon chips. It downloads Qualcomm's
-runtime, which is **proprietary** and not covered by this project's GPL license. That is why it is off by default and
-not in this repository. Read the `LICENSE.pdf` inside the downloaded library and settle the license question before
-giving that APK to other people. Phones with Exynos chips skip the test.
+It needs four repository secrets: `FLATLINE_KEYSTORE_BASE64`, `FLATLINE_KEYSTORE_PASSWORD`, `FLATLINE_KEY_ALIAS` and
+`FLATLINE_KEY_PASSWORD`. Keep a backup of the key: without it, phones can't update the app they have.
 
-## Leaderboard server
+## 🏆 Leaderboard server
 
-`server/` is a Cloudflare Worker with a D1 database. The app has no leaderboard until you run one and build with its address.
+`server/` is a Cloudflare Worker with a D1 database. The published APK uses the project's own server.
+A build you make yourself has no leaderboard unless you run a server and build with its address.
 
 Each submission is signed by a key that the phone's security chip creates and certifies. The server accepts it only if the
 certificate leads to Google's root, isn't revoked, names this app and its signing key, and says the phone is locked and
@@ -158,6 +197,9 @@ running official software. The server then works out the score itself and refuse
 This stops edited results and modified apps. It can't stop someone cooling a phone in a fridge.
 
 It stores the model, storage size, Android build, date and measurements. It stores no names, accounts or IP addresses.
+
+<details>
+<summary><b>Run your own server</b></summary>
 
 ```bash
 cd server && npm install && npm test
@@ -182,3 +224,12 @@ npx wrangler d1 migrations apply DB --remote && npx wrangler deploy
 ```
 
 Never set `TEST_ROOT` or `REVOKED` on a deployed server; the tests use them to stand in for Google.
+
+</details>
+
+## 📄 License
+
+Flatline is free and open source software under the [GNU General Public License, version 3](LICENSE). You may use, study,
+share and change it. If you share a changed version, share its source under the same license. It comes with no warranty.
+
+It contains no proprietary libraries. The open source libraries it uses are listed in [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -11,7 +11,7 @@ enum class Mode(val label: String, val blurb: String) {
 
 enum class Phase(val label: String, val everyday: Boolean = false) {
     CPU_SINGLE("CPU single-core"), CPU_MULTI("CPU multi-core"), GPU_SCENE("3D scene (OpenGL)"), GPU_COMPUTE("GPU compute"),
-    VULKAN("3D scene (Vulkan)"), RAYS("Ray tracing"), MEMORY("Memory"), STORAGE("Storage and database"), AI("AI on CPU"), NPU("AI on NPU"),
+    VULKAN("3D scene (Vulkan)"), RAYS("Ray tracing"), MEMORY("Memory"), STORAGE("Storage and database"), AI("AI on CPU"),
     VIDEO("Video encode and decode"), WEB("Web pages"), WORK("Everyday work"), BURN("Everything at once"), VERIFY("Error check"),
     GAME("Game at 60 fps", true), PLAYBACK("Video playback", true), CAMERA("Camera recording", true), BROWSE("Reading web pages", true),
     LIGHT("Light app use", true), IDLE("Screen on, idle", true),
@@ -62,7 +62,7 @@ const val SCORE_VERSION = 2
 
 enum class Metric(
     val key: String, val label: String, val unit: String, val group: String, val phase: Phase,
-    /** 0 = shown but not scored, because not every phone or build has it. */
+    /** 0 = shown but not scored, because not every phone has it. */
     val weight: Double,
     /** Provisional value for a Galaxy S26 Ultra. An estimate, not a measurement: see README, "Calibration". */
     val reference: Double, val lowerIsBetter: Boolean = false,
@@ -83,7 +83,6 @@ enum class Metric(
     STO_DB("sto_db", "SQLite", "rows/s", "Storage", Phase.STORAGE, .02, 150000.0),
     AI_F32("ai_f32", "CPU float inference", "inf/s", "AI", Phase.AI, .03, 2500.0),
     AI_I8("ai_i8", "CPU int8 inference", "inf/s", "AI", Phase.AI, .03, 2500.0),
-    NPU_I8("npu_i8", "NPU int8 inference", "inf/s", "AI", Phase.NPU, .0, 1500.0),
     VIDEO_ENC("video_enc", "Video encoding", "fps", "Video", Phase.VIDEO, .04, 240.0),
     VIDEO_DEC("video_dec", "Video decoding", "fps", "Video", Phase.VIDEO, .03, 480.0),
     WEB("web", "Web pages", "pages/s", "Work", Phase.WEB, .06, 150.0),

@@ -403,13 +403,15 @@ private fun checks(act: MainActivity): List<Ready> {
         Choice("Screen brightness %", listOf(1, 25, 50, 75, 100), c.brightnessPct) { set(c.copy(brightnessPct = it)) }
         Choice("CPU threads (0 = all cores)", listOf(0, 1, 2, 4, 8, 16), c.threads) { set(c.copy(threads = it)) }
         Heading("Tests")
-        Panel { Phase.entries.filter { it in Profile.TORTURE.phases && (it != Phase.NPU || Npu.BUILT_IN) }.forEach { p -> Toggle(p.label, p in c.phases) { on -> val n = if (on) c.phases + p else c.phases - p; if (n.isNotEmpty()) set(c.copy(phases = n)) } } }
+        Panel { Phase.entries.filter { it in Profile.TORTURE.phases }.forEach { p -> Toggle(p.label, p in c.phases) { on -> val n = if (on) c.phases + p else c.phases - p; if (n.isNotEmpty()) set(c.copy(phases = n)) } } }
         if (!c.isStandard) OutlinedButton({ set(Config()) }) { Text("Restore standard settings") }
         Heading("After a drain")
         var re by remember { mutableStateOf(store.prefs.getBoolean("autoRecharge", true)) }
         Panel { Toggle("Record the recharge", re) { re = it; store.prefs.edit().putBoolean("autoRecharge", it).apply() }; Note("When the phone starts again after a drain test, logs charging speed and heat up to 100%.") }
         Heading("Automation")
         Panel { Toggle("Allow adb automation", auto) { auto = it; store.prefs.edit().putBoolean("automation", it).apply() }; Note("Lets a connected computer, or another app on this phone, start tests. Leave it off when you don't need it.") }
+        Heading("About")
+        Panel { Pair2("Version", BuildConfig.VERSION_NAME); Note("Flatline is free software under the GNU General Public License, version 3. It comes with no warranty. You may share and change it under that license.\n\nSource code and licenses: github.com/Kabifff/Flatline") }
     }
 }
 @Composable private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set).padding(vertical = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(label, color = Ink); Switch(on, null) }
@@ -423,7 +425,7 @@ private fun checks(act: MainActivity): List<Ready> {
     val dev = remember { Devices.find(Build.MODEL) }; val dm = ctx.resources.displayMetrics
     Page("Phone info", back) {
         Panel { Pair2("Phone", dev?.name ?: "${Build.MANUFACTURER} ${Build.MODEL}"); Pair2("Model", Build.MODEL); Pair2("Chip", if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE)
-            Pair2("CPU cores", "${Runtime.getRuntime().availableProcessors()}"); if (Gpu.info.isNotEmpty()) Pair2("GPU", Gpu.info); Pair2("Vulkan", vk); Pair2("NPU test", Npu.info); Pair2("Memory", "%.1f GB".format(mem.totalMem / 1e9)); Pair2("Storage", "${Probe.storageGb(ctx)} GB")
+            Pair2("CPU cores", "${Runtime.getRuntime().availableProcessors()}"); if (Gpu.info.isNotEmpty()) Pair2("GPU", Gpu.info); Pair2("Vulkan", vk); Pair2("Memory", "%.1f GB".format(mem.totalMem / 1e9)); Pair2("Storage", "${Probe.storageGb(ctx)} GB")
             Pair2("Screen now", "${dm.widthPixels} × ${dm.heightPixels}, ${ctx.display.refreshRate.roundToInt()} Hz"); Pair2("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"); dev?.let { Pair2("Rated battery", "${it.batteryMah} mAh") } }
         Heading("Right now"); Panel { Pair2("Battery", "${s.level}%"); Pair2("Temperature", "${s.batC} °C"); Pair2("Voltage", "%.2f V".format(s.mv / 1000.0)); Pair2("Current", "%.0f mA".format(s.ma)); Pair2("Fastest core", if (s.mhz > 0) "${s.mhz} MHz" else "Not reported"); Pair2("Heat status", "${s.thermal} of 6") }
     }

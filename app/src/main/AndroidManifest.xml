@@ -38,8 +38,6 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-started device benchmark that must keep measuring until the battery is empty" />
         </service>
-        <!-- Only the optional NPU build uses this. -->
-        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="app.flatline.files"

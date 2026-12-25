@@ -28,7 +28,7 @@
    "phases": ["CAMERA"]
   },
   "TORTURE": {
-   "loopMin": 2.5,
+   "loopMin": 2.3333333333333335,
    "runtime": 200,
    "label": "Torture",
    "stability": 0.7,
@@ -42,7 +42,6 @@
     "MEMORY",
     "STORAGE",
     "AI",
-    "NPU",
     "VIDEO",
     "WEB",
     "WORK",
@@ -169,12 +168,6 @@
    "reference": 2500,
    "lower": false,
    "weight": 0.03
-  },
-  "npu_i8": {
-   "phase": "NPU",
-   "reference": 1500,
-   "lower": false,
-   "weight": 0
   },
   "video_enc": {
    "phase": "VIDEO",

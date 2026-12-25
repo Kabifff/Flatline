@@ -100,7 +100,7 @@ class RunService : Service() {
             Log.e("Flatline", "Run failed", t)
             runCatching { event("error", t.toString()); event("end", "stopped") }
         } finally {
-            sampling = false; sampler?.interrupt(); sampler?.join(6000); Gpu.stop(); Native.vkClose(); Npu.close(); Video.close()
+            sampling = false; sampler?.interrupt(); sampler?.join(6000); Gpu.stop(); Native.vkClose(); Video.close()
             shutdown?.let { unregisterReceiver(it) }
             runCatching { journal.close() }
             id?.let { i -> store.load(i)?.let { store.writeExport(it, store.summary(it)) }; finished.value = i }
@@ -208,7 +208,6 @@ class RunService : Service() {
             }
             Phase.VULKAN -> vulkan(false, cfg.renderHeight, ms, Metric.VK_SCENE)
             Phase.RAYS -> vulkan(true, cfg.renderHeight * 3 / 4, ms, Metric.VK_RAYS)
-            Phase.NPU -> (if (Npu.BUILT_IN) Npu.rate(this, ms, ::halted) else null).also { once("npu", Npu.info) }?.let { mapOf(Metric.NPU_I8 to it) }.orEmpty()
             Phase.VIDEO -> mapOf(Metric.VIDEO_ENC to Video.encodeRate(ms / 2, ::halted), Metric.VIDEO_DEC to Video.decodeRate(ms / 2, ::halted)).also { once("codec", Video.info) }
             Phase.WEB -> web("bench", ms)?.let { mapOf(Metric.WEB to it) }.orEmpty()
             Phase.BROWSE -> web("browse", ms)?.let { mapOf(Metric.BROWSE to it) }.orEmpty()
