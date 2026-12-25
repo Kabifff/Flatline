@@ -4,7 +4,7 @@
 
 **An Android stress test that runs until the battery dies, then scores the phone after it is charged and restarted.**
 
-[![Latest release](https://img.shields.io/github/v/release/Kabifff/Flatline?style=for-the-badge&label=release&color=FBB315&labelColor=191919)](https://github.com/Kabifff/Flatline/releases/latest)
+[![Download the latest APK](https://img.shields.io/badge/Download-latest_APK-FBB315?style=for-the-badge&labelColor=191919)](https://github.com/Kabifff/Flatline/releases/latest)
 [![Android 11+](https://img.shields.io/badge/Android-11%2B-FBB315?style=for-the-badge&logo=android&logoColor=white&labelColor=191919)](#-download)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-FBB315?style=for-the-badge&labelColor=191919)](LICENSE)
 
