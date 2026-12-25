@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
@@ -46,7 +47,7 @@ private val Bg = Color(0xFF101010); private val Card = Color(0xFF191919); privat
 private val Ink = Color(0xFFF4F3EF); private val Dim = Color(0xFFA9A8A2)
 private val Amber = Color(0xFFFBB315); private val Series = Color(0xFF3987E5); private val Good = Color(0xFF0AAC23)
 
-private sealed interface Screen { data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen }
+private sealed interface Screen { data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen; data object History : Screen; data object Board : Screen }
 
 private fun hm(min: Double) = min.roundToInt().let { "${it / 60}h ${"%02d".format(it % 60)}m" }
 private fun num(v: Double) = if (v == 0.0) "0" else if (v >= 100) "%,.0f".format(v) else if (v >= 10) "%.1f".format(v) else "%.2f".format(v)
@@ -58,16 +59,18 @@ private fun device(r: RunData) = r.header.optString("device")
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     LaunchedEffect(finished) { finished?.let { screen = Screen.Result(it); RunService.finished.value = null } }
     LaunchedEffect(act.openRun.value) { act.openRun.value?.let { screen = Screen.Result(it); act.openRun.value = null } }
-    LaunchedEffect(live?.id) { act.holdScreen(live?.config) }
-    MaterialTheme(darkColorScheme(primary = Amber, onPrimary = Color.Black, background = Bg, surface = Bg, onSurface = Ink, surfaceContainerHigh = Card, outline = Line, onSurfaceVariant = Dim)) {
+    LaunchedEffect(live?.id) { act.holdScreen(live?.takeIf { it.mode != Mode.RECHARGE }?.config) }
+    MaterialTheme(darkColorScheme(primary = Amber, onPrimary = Color.Black, background = Bg, surface = Bg, onSurface = Ink, surfaceContainerHigh = Card, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF4A3608), onSecondaryContainer = Ink, onSurfaceVariant = Dim)) {
         Surface(Modifier.fillMaxSize(), color = Bg) {
             val l = live
-            if (l != null) RunScreen(act, l) else when (val s = screen) {
+            if (l?.mode == Mode.RECHARGE) RechargeScreen(l) else if (l != null) RunScreen(act, l) else when (val s = screen) {
                 Screen.Home -> Home(act, store) { screen = it }
-                is Screen.Result -> ResultScreen(store, s.id) { screen = Screen.Home }
+                is Screen.Result -> ResultScreen(act, store, s.id) { screen = Screen.Home }
                 Screen.Custom -> CustomScreen(store) { screen = Screen.Home }
                 Screen.Phone -> PhoneScreen { screen = Screen.Home }
                 Screen.Display -> DisplayTest { screen = Screen.Home }
+                Screen.History -> HistoryScreen(act, store) { screen = Screen.Home }
+                Screen.Board -> BoardScreen { screen = Screen.Home }
             }
         }
     }
@@ -90,29 +93,29 @@ private fun device(r: RunData) = r.header.optString("device")
 }
 
 // ---------- home ----------
-private data class Check(val ok: Boolean, val text: String, val fix: Intent? = null)
-private fun checks(act: MainActivity): List<Check> {
+private data class Ready(val ok: Boolean, val text: String, val fix: Intent? = null)
+private fun checks(act: MainActivity): List<Ready> {
     val s = Probe(act).sample(0, true, false)
     val notify = act.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
     val exempt = act.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(act.packageName)
     val app = Uri.parse("package:${act.packageName}")
     return listOf(
-        Check(s.level >= 99, if (s.level >= 99) "Battery is full" else "Battery is at ${s.level}%. Charge to 100% for a ranked score"),
-        Check(!s.plugged, if (s.plugged) "Unplug the charger" else "Charger is unplugged"),
-        Check(!s.saver, if (s.saver) "Turn off Power saving" else "Power saving is off", Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)),
-        Check(s.batC < 35, "Battery is at ${s.batC} °C" + if (s.batC < 35) "" else ". Let it cool below 35 °C"),
-        Check(notify, if (notify) "Notifications are on" else "Allow notifications to get your score after restart", Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, act.packageName)),
-        Check(exempt, if (exempt) "Background battery use is unrestricted" else "Set battery use to Unrestricted, so One UI doesn't put the app to sleep", Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)),
+        Ready(s.level >= 99, if (s.level >= 99) "Battery is full" else "Battery is at ${s.level}%. Charge to 100% for a ranked score"),
+        Ready(!s.plugged, if (s.plugged) "Unplug the charger" else "Charger is unplugged"),
+        Ready(!s.saver, if (s.saver) "Turn off Power saving" else "Power saving is off", Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)),
+        Ready(s.batC < 35, "Battery is at ${s.batC} °C" + if (s.batC < 35) "" else ". Let it cool below 35 °C"),
+        Ready(notify, if (notify) "Notifications are on" else "Allow notifications to get your score after restart", Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, act.packageName)),
+        Ready(exempt, if (exempt) "Background battery use is unrestricted" else "Set battery use to Unrestricted, so One UI doesn't put the app to sleep", Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)),
     )
 }
 
 @Composable private fun Home(act: MainActivity, store: Store, go: (Screen) -> Unit) {
-    var mode by remember { mutableStateOf(Mode.DRAIN) }
+    var mode by remember { mutableStateOf(Mode.DRAIN) }; var profile by remember { mutableStateOf(Profile.TORTURE) }
     var list by remember { mutableStateOf<List<Pair<RunData, Summary>>?>(null) }
     var broken by remember { mutableStateOf<RunData?>(null) }
     var checks by remember { mutableStateOf(checks(act)) }
     var confirm by remember { mutableStateOf(false) }
-    val config = remember { store.config }
+    val config = if (mode == Mode.DRAIN && profile != Profile.TORTURE) Config.standard(profile) else remember { store.config }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { store.finishAfterBoot(); broken = store.interrupted(); list = store.all().map { it to store.summary(it) } }
         while (true) { delay(2000); checks = checks(act) }
@@ -137,6 +140,11 @@ private fun checks(act: MainActivity): List<Check> {
             }
         }
         if (mode == Mode.DRAIN) Panel {
+            Text("Drain by", color = Ink, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Profile.entries.forEach { p -> FilterChip(p == profile, { profile = p }, { Text(p.label) }) } }
+            Note(profile.blurb + ".")
+        }
+        if (mode == Mode.DRAIN) Panel {
             Text("Before you start", color = Ink, fontWeight = FontWeight.SemiBold)
             checks.forEach { c ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,15 +155,17 @@ private fun checks(act: MainActivity): List<Check> {
             }
             Note("Airplane mode keeps calls and syncing out of the result.")
         }
-        if (!config.isStandard) Note("Custom settings are on, so the result will be unranked.")
+        if (mode != Mode.RECHARGE && !config.isStandard) Note("Custom settings are on, so the result will be unranked.")
         Button({ if (mode == Mode.DRAIN) confirm = true else act.begin(mode, config) }, Modifier.fillMaxWidth().height(54.dp)) { Text(if (mode == Mode.DRAIN) "Start drain test" else "Start ${mode.label.lowercase()}", fontSize = 16.sp) }
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.Custom) }) { Text("Settings") }; TextButton({ go(Screen.Phone) }) { Text("Phone info") }; TextButton({ go(Screen.Display) }) { Text("Display test") } }
+        if (act.cameraRefused.value) Note("The camera profile needs camera access. You can allow it in the phone's settings for Flatline.")
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.History) }) { Text("History") }; TextButton({ go(Screen.Board) }) { Text("Leaderboard") }; TextButton({ go(Screen.Custom) }) { Text("Settings") } }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.Phone) }) { Text("Phone info") }; TextButton({ go(Screen.Display) }) { Text("Display test") } }
         Heading("Results")
         if (list?.isEmpty() == true) Note("No results yet.")
         list?.filter { it.first.id != broken?.id }?.forEach { (r, s) ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable { go(Screen.Result(r.id)) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text(r.mode.label, color = Ink); Note(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.wall)) + if (s.caveats.isEmpty()) "" else " · unranked") }
-                Text(s.score?.toString() ?: "No score", color = if (s.score != null) Ink else Dim, fontSize = if (s.score != null) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f)) { Text(r.title, color = Ink); Note(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.wall)) + if (s.caveats.isEmpty()) "" else " · unranked") }
+                Text(if (r.mode == Mode.RECHARGE) "${s.firstLevel}% to ${s.lastLevel}%" else s.score?.toString() ?: "No score", color = if (s.score != null) Ink else Dim, fontSize = if (s.score != null) 22.sp else 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -173,6 +183,11 @@ private fun checks(act: MainActivity): List<Check> {
     val step = ((now / 60_000) % 8).toInt(); val dx = listOf(0, 6, 12, 18, 24, 18, 12, 6)[step]; val dy = listOf(0, 20, 40, 60, 80, 100, 60, 30)[step]
     Box(Modifier.fillMaxSize()) {
         AndroidView({ c -> StressSurface(c).also { act.surface = it } }, Modifier.fillMaxSize(), onRelease = { act.surface = null })
+        when (Stage.propFor(l.phase)) {
+            Stage.Prop.VIDEO -> AndroidView({ c -> VideoView(c) }, Modifier.align(Alignment.Center).fillMaxWidth().aspectRatio(16f / 9f), onRelease = { Stage.video = null })
+            Stage.Prop.WEB -> AndroidView({ c -> BenchWeb(c) }, Modifier.fillMaxSize(), onRelease = { if (Stage.web === it) Stage.web = null; it.destroy() })
+            Stage.Prop.NONE -> Unit
+        }
         Column(Modifier.safeDrawingPadding().padding(start = (12 + dx).dp, top = (12 + dy).dp).clip(RoundedCornerShape(14.dp)).background(Color(0xCC101010)).padding(16.dp).width(250.dp), Arrangement.spacedBy(6.dp)) {
             val s = l.sample; val min = (now - l.startedEl) / 60000.0
             Text("${s.level}%", color = Ink, fontSize = 56.sp, fontWeight = FontWeight.Bold, lineHeight = 58.sp)
@@ -188,21 +203,39 @@ private fun checks(act: MainActivity): List<Check> {
         title = { Text("Stop this test?") }, text = { Text(if (l.mode == Mode.DRAIN) "A drain test only gets a score if the battery runs out. What has been measured so far is kept." else "What has been measured so far is kept.") })
 }
 
+@Composable private fun RechargeScreen(l: Live) {
+    var now by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = android.os.SystemClock.elapsedRealtime() } }
+    Page("Recharge log") {
+        val s = l.sample
+        Panel {
+            Text("${s.level}%", color = Ink, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+            Text(if (s.plugged) "Charging" else "Connect the charger", color = Amber)
+            Pair2("Recording for", hm((now - l.startedEl) / 60000.0)); Pair2("Into the battery", if (s.ma > 0) "%.1f W".format(s.mv * s.ma / 1e6) else "Not reported"); Pair2("Battery", "${s.batC} °C")
+        }
+        Note("You can turn the screen off or use other apps. For a clean result, leave the phone alone until it reaches 100%.")
+        OutlinedButton({ RunService.stop() }) { Text("Stop recording") }
+    }
+}
+
 // ---------- results ----------
-@Composable private fun ResultScreen(store: Store, id: String, back: () -> Unit) {
+@Composable private fun ResultScreen(act: MainActivity, store: Store, id: String, back: () -> Unit) {
     var data by remember(id) { mutableStateOf<Pair<RunData, Summary>?>(null) }; var others by remember { mutableStateOf(emptyList<Pair<RunData, Summary>>()) }
-    var version by remember { mutableIntStateOf(0) }; var base by remember { mutableStateOf(store.baseline()) }; var gone by remember { mutableStateOf(false) }
-    LaunchedEffect(id, version) { withContext(Dispatchers.IO) { base = store.baseline(); data = store.load(id)?.let { it to store.summary(it) }; gone = data == null; others = store.all().filter { it.id != id && it.measures.isNotEmpty() }.map { it to store.summary(it) } } }
+    var version by remember { mutableIntStateOf(0) }; var base by remember { mutableStateOf(Baseline.provisional(Profile.TORTURE)) }; var gone by remember { mutableStateOf(false) }
+    LaunchedEffect(id, version) { withContext(Dispatchers.IO) { val x = store.load(id); if (x != null) base = store.baseline(x.profile); data = x?.let { it to store.summary(it) }; gone = data == null; others = store.all().filter { it.id != id && it.measures.isNotEmpty() && it.profile == x?.profile }.map { it to store.summary(it) } } }
     val d = data; if (d == null) { Page("Result", back) { if (gone) Note("This result could not be read.") }; return }
     val (r, s) = d; val ctx = LocalContext.current
     var cmp by remember { mutableStateOf<Pair<RunData, Summary>?>(null) }; var pick by remember { mutableStateOf(false) }; var table by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.csv(r).toByteArray()) } } }
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.json(r, s).toByteArray()) } } }
-    Page(r.mode.label, back) {
+    if (r.mode == Mode.RECHARGE) { RechargeResult(store, r, back); return }
+    Page(r.title, back) {
         Note("${device(r)} · ${r.header.optInt("storageGb")} GB · Android ${r.header.optString("android")}")
         Panel {
             Text(s.score?.let { "%,d".format(it) } ?: "No overall score", color = Ink, fontSize = if (s.score != null) 60.sp else 26.sp, fontWeight = FontWeight.Bold)
             Note(s.outcome.label + if (r.mode == Mode.DRAIN && s.score == null) ". A drain test is scored when the battery runs out." else "")
+            if (r.mode == Mode.DRAIN && r.profile != Profile.TORTURE && s.outcome == Outcome.DRAINED) Text("${hm(s.runtimeMin)} of ${r.profile.label.lowercase()}", color = Ink, fontSize = 20.sp)
+            if (s.errors > 0) Text("This phone got ${s.errors} calculations wrong. A healthy phone gets none wrong, however hot it is.", color = Color(0xFFFF6B5E), fontWeight = FontWeight.SemiBold)
             if (s.caveats.isNotEmpty()) Text("Unranked: " + s.caveats.joinToString(". "), color = Amber, fontSize = 14.sp)
             HorizontalDivider(color = Line)
             Pair2("Performance", s.performance?.let { "%,d".format(it) } ?: "–")
@@ -216,6 +249,15 @@ private fun checks(act: MainActivity): List<Check> {
             Pair2("Energy used", if (s.energyWh > 0) "%.1f Wh".format(s.energyWh) else "Not reported"); Pair2("Hottest battery", "%.1f °C".format(s.peakBatC))
             if (s.coolingMin > 0) Pair2("Paused to cool down", hm(s.coolingMin))
         }
+        val slow = remember(r, base) { Report.throttling(r, base) }
+        if (r.mode != Mode.QUICK) { Heading("Slowdown"); Panel { slow.forEach { Text(it, color = Ink, fontSize = 15.sp, lineHeight = 21.sp) } } }
+        if (s.checks > 0 || r.mode == Mode.DRAIN) { Heading("Health"); Panel {
+            if (s.checks > 0) { Pair2("Calculations checked", "%,d".format(s.checks)); Pair2("Wrong answers", "${s.errors}")
+                r.checks.filter { it.errors + it.gpuErrors > 0 }.take(5).forEach { k -> Note("Loop ${k.loop}: " + listOfNotNull(if (k.errors > 0) "${k.errors} on the CPU" + (if (k.core >= 0) ", core ${k.core}" else "") else null, if (k.gpuErrors > 0) "${k.gpuErrors} on the GPU" else null).joinToString(", ")) } }
+            if (r.mode == Mode.DRAIN) { val b = remember(r) { Report.battery(r) }
+                Pair2("Battery capacity, roughly", b?.let { "%,.0f mAh".format(it.fullMah) + (it.percent?.let { p -> ", $p% of rated" } ?: "") } ?: "Not enough data")
+                if (b != null) Note((if (b.fromGauge) "From the phone's own charge counter." else "From current readings taken every few seconds.") + " Expect it to be off by several percent. The trend across tests means more than one number.") }
+        } }
         val t0 = r.samples.firstOrNull()?.el ?: 0; fun mins(el: Long) = (el - t0) / 60000.0
         val idx = remember(r, base) { Scoring.loopIndex(r, base) }
         if (idx.size > 1) Chart("Speed per loop", "pts", idx.map { (loop, v) -> mins(r.measures.last { it.loop == loop }.el) to v })
@@ -235,36 +277,117 @@ private fun checks(act: MainActivity): List<Check> {
         TextButton({ table = !table }) { Text(if (table) "Hide every loop" else "Show every loop") }
         if (table) Panel { r.measures.groupBy { it.loop }.forEach { (loop, ms) -> Text("Loop $loop, minute ${mins(ms.last().el).roundToInt()}", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold); ms.forEach { Pair2(it.metric.label, "${num(it.value)} ${it.metric.unit}") } } }
         Heading("Use this result")
+        Button({ act.startActivity(ResultCard.share(act, r, s, base)) }, Modifier.fillMaxWidth()) { Text("Share result card") }
+        if (Leaderboard.available && Leaderboard.eligible(r, s)) SubmitPanel(r, s)
         val mine = Scoring.baselineFrom(r, s, "${device(r)}, ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(r.wall))}")
-        if (mine != null) OutlinedButton({ store.setBaseline(mine); version++ }, Modifier.fillMaxWidth()) { Text("Make this run the 1,000-point reference") }
-        if (base.measured) TextButton({ store.setBaseline(null); version++ }) { Text("Go back to estimated reference") }
+        if (mine != null) OutlinedButton({ store.setBaseline(r.profile, mine); version++ }, Modifier.fillMaxWidth()) { Text("Make this run the 1,000-point reference") }
+        if (base.measured) TextButton({ store.setBaseline(r.profile, null); version++ }) { Text("Go back to estimated reference") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton({ saveCsv.launch("$id.csv") }) { Text("Save CSV") }; OutlinedButton({ saveJson.launch("$id.json") }) { Text("Save JSON") } }
         TextButton({ del = true }) { Text("Delete result") }
     }
     if (pick) AlertDialog({ pick = false }, { TextButton({ pick = false }) { Text("Close") } }, title = { Text("Compare with") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { others.forEach { o ->
-        Text("${o.first.mode.label}, ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(o.first.wall))}", Modifier.fillMaxWidth().clickable { cmp = o; pick = false }.padding(vertical = 14.dp)) } } })
+        Text("${o.first.title}, ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(o.first.wall))}", Modifier.fillMaxWidth().clickable { cmp = o; pick = false }.padding(vertical = 14.dp)) } } })
     if (del) AlertDialog({ del = false }, { Button({ store.delete(id); back() }) { Text("Delete result") } }, dismissButton = { TextButton({ del = false }) { Text("Cancel") } }, title = { Text("Delete this result?") }, text = { Text("Its log and charts can't be recovered.") })
 }
 
+@Composable private fun SubmitPanel(r: RunData, s: Summary) {
+    var show by remember { mutableStateOf(false) }; var state by remember(r) { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; val scope = rememberCoroutineScope()
+    Panel {
+        Text("Public leaderboard", color = Ink, fontWeight = FontWeight.SemiBold)
+        Note("Sends this result to ${Uri.parse(Leaderboard.url).host}: model, storage, Android build, date, measurements, and battery level, power and temperature over time. No name, account or serial number. Your phone's security chip signs it to prove it is real.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ busy = true; scope.launch { state = withContext(Dispatchers.IO) { runCatching { "Submitted. Score on the leaderboard: %,d".format(Leaderboard.submit(r, s)) }.getOrElse { "Not submitted: ${it.message}" } }; busy = false } }, enabled = !busy && state?.startsWith("Submitted") != true) { Text(if (busy) "Submitting" else "Submit result") }
+            TextButton({ show = true }) { Text("See what is sent") }
+        }
+        state?.let { Note(it) }
+    }
+    if (show) AlertDialog({ show = false }, { TextButton({ show = false }) { Text("Close") } }, title = { Text("What is sent") }, text = { Text(remember { Leaderboard.payload(r, s).toString(1).take(20_000) }, Modifier.verticalScroll(rememberScrollState()), fontSize = 11.sp) })
+}
+
+@Composable private fun RechargeResult(store: Store, r: RunData, back: () -> Unit) {
+    val c = remember(r) { Report.recharge(r) }; val ctx = LocalContext.current
+    val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.csv(r).toByteArray()) } } }
+    Page("Recharge log", back) {
+        Note("${device(r)} · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.wall))}")
+        if (c == null) Note("The charger was never connected, so there is nothing to show.") else {
+            Panel {
+                Text("${c.from}% to ${c.to}%", color = Ink, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                listOf(50, 80, 100).forEach { m -> if (c.from < m) Pair2("Time to $m%", c.minutesTo[m]?.let { hm(it) } ?: "Not reached") }
+                Pair2("Fastest charging", if (c.peakW > 0) "%.1f W".format(c.peakW) else "Not reported"); Pair2("Hottest battery", "%.1f °C".format(c.peakC))
+                Note("Power is measured going into the battery, so it is lower than the charger's rating. An empty phone can only start recording once it has charged enough to turn on.")
+            }
+            val t0 = r.samples.first().el; val k = maxOf(1, r.samples.size / 400); val thin = r.samples.filterIndexed { i, _ -> i % k == 0 }; fun x(s: Sample) = (s.el - t0) / 60000.0
+            if (thin.size > 2) { Chart("Battery level", "%", thin.map { x(it) to it.level.toDouble() }, 0.0, 100.0); if (thin.any { it.ma > 0 }) Chart("Charging power", "W", thin.map { x(it) to it.mv * it.ma / 1e6 }, 0.0); Chart("Battery temperature", "°C", thin.map { x(it) to it.batC }) }
+        }
+        OutlinedButton({ saveCsv.launch("${r.id}.csv") }) { Text("Save CSV") }
+        TextButton({ store.delete(r.id); back() }) { Text("Delete result") }
+    }
+}
+
+// ---------- history and leaderboard ----------
+@Composable private fun HistoryScreen(act: MainActivity, store: Store, back: () -> Unit) {
+    var profile by remember { mutableStateOf(Profile.TORTURE) }; var all by remember { mutableStateOf<List<Pair<RunData, Summary>>?>(null) }; var months by remember { mutableIntStateOf(store.prefs.getInt("remindMonths", 0)) }
+    LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { store.all().filter { it.mode == Mode.DRAIN && it.header.optString("model") == Build.MODEL }.map { it to store.summary(it) }.filter { it.second.outcome == Outcome.DRAINED }.sortedBy { it.first.wall }.also { l -> l.lastOrNull()?.let { profile = it.first.profile } } } }
+    Page("History", back) {
+        Note("Every full drain on this phone, oldest first. Repeat the same profile every few months to see it age.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Profile.entries.forEach { p -> FilterChip(p == profile, { profile = p }, { Text(p.label) }) } }
+        val runs = all?.filter { it.first.profile == profile }.orEmpty()
+        if (all != null && runs.size < 2) Note(if (runs.isEmpty()) "No full drains with this profile yet." else "One full drain so far. Charts appear after the second.")
+        if (runs.size >= 2) {
+            // Software updates are the other thing that changes a phone, so mark where they happened.
+            val updates = runs.zipWithNext().filter { (a, b) -> a.first.header.optString("build") != b.first.header.optString("build") }.map { it.second.first }
+            val marks = updates.map { it.wall / 60000.0 }; val day: (Double) -> String = { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date((it * 60000).toLong())) }
+            @Composable fun trend(title: String, unit: String, v: (Pair<RunData, Summary>) -> Double?) { val p = runs.mapNotNull { r -> v(r)?.let { r.first.wall / 60000.0 to it } }; if (p.size >= 2) Chart(title, unit, p, x = day, marks = marks) }
+            trend("Score", "pts") { (r, s) -> s.score?.takeIf { r.header.optInt("scoreVersion", 1) == SCORE_VERSION }?.toDouble() }
+            trend("Time to empty", "min") { it.second.runtimeMin }; trend("Battery capacity, roughly", "% of rated") { Report.battery(it.first)?.percent?.toDouble() }
+            trend("Performance", "pts") { (r, s) -> s.performance?.takeIf { r.header.optInt("scoreVersion", 1) == SCORE_VERSION }?.toDouble() }; trend("Hottest battery", "°C") { it.second.peakBatC }
+            if (updates.isNotEmpty()) { Heading("Software updates"); Panel { updates.forEach { Pair2("First test on ${it.header.optString("build")}", DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it.wall))) } }; Note("Amber lines in the charts mark these.") }
+        }
+        Heading("Remind me to test again")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0 to "Off", 1 to "Monthly", 3 to "Every 3 months", 6 to "Every 6 months").forEach { (m, t) -> FilterChip(m == months, { months = m; store.prefs.edit().putInt("remindMonths", m).apply(); Reminders.schedule(act) }, { Text(t) }) } }
+    }
+}
+
+@Composable private fun BoardScreen(back: () -> Unit) {
+    var profile by remember { mutableStateOf(Profile.TORTURE) }; var rows by remember { mutableStateOf<List<Leaderboard.Row>?>(null) }; var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(profile) { rows = null; error = null; if (Leaderboard.available) withContext(Dispatchers.IO) { runCatching { Leaderboard.models(profile) } }.onSuccess { rows = it }.onFailure { error = it.message ?: "No connection" } }
+    Page("Leaderboard", back) {
+        if (!Leaderboard.available) { Note("The leaderboard isn't online yet. Your results stay on this phone."); return@Page }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Profile.entries.forEach { p -> FilterChip(p == profile, { profile = p }, { Text(p.label) }) } }
+        error?.let { Note("Could not load the leaderboard: $it") }
+        if (rows == null && error == null) Note("Loading")
+        rows?.let { l ->
+            if (l.isEmpty()) Note("No results for this profile yet.")
+            l.forEachIndexed { i, m -> Panel { Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", color = Dim, modifier = Modifier.width(32.dp))
+                Column(Modifier.weight(1f)) { Text(Devices.find(m.model)?.name ?: m.model, color = Ink, fontWeight = FontWeight.Medium); Note("${m.storageGb} GB · ${hm(m.runtimeMin)} · ${m.results} ${if (m.results == 1) "result" else "results"} · best %,d".format(m.best)) }
+                Text("%,d".format(m.median), color = Ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold) } } }
+            Note("Ranked by median score, which one unusual phone can't move much. To add yours, open a ranked drain result and submit it.")
+        }
+    }
+}
+
 /** One series, one axis. Touch or drag to read a value. */
-@Composable private fun Chart(title: String, unit: String, pts: List<Pair<Double, Double>>, min: Double? = null, max: Double? = null) {
+@Composable private fun Chart(title: String, unit: String, pts: List<Pair<Double, Double>>, min: Double? = null, max: Double? = null, x: (Double) -> String = ::hm, marks: List<Double> = emptyList()) {
     var at by remember(pts) { mutableStateOf<Int?>(null) }
     val lo0 = pts.minOf { it.second }; val hi0 = pts.maxOf { it.second }; val pad = maxOf((hi0 - lo0) * .1, hi0 * .01, .1)
     val lo = min ?: (lo0 - pad); val hi = max ?: (hi0 + pad); val x0 = pts.first().first; val x1 = maxOf(pts.last().first, x0 + .01)
-    fun near(px: Float, w: Int): Int { val x = x0 + (x1 - x0) * (px / w).coerceIn(0f, 1f); return pts.indices.minBy { kotlin.math.abs(pts[it].first - x) } }
+    fun near(px: Float, w: Int): Int { val t = x0 + (x1 - x0) * (px / w).coerceIn(0f, 1f); return pts.indices.minBy { kotlin.math.abs(pts[it].first - t) } }
     Panel {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium); at?.let { Text("${num(pts[it].second)} $unit at ${hm(pts[it].first)}", color = Ink, fontSize = 13.sp) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { Text(title, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.Medium); at?.let { Text("${num(pts[it].second)} $unit at ${x(pts[it].first)}", color = Ink, fontSize = 13.sp) } }
         Row {
             Column(Modifier.height(130.dp).width(52.dp), Arrangement.SpaceBetween) { Text(num(hi), color = Dim, fontSize = 11.sp); Text(num(lo), color = Dim, fontSize = 11.sp) }
             Canvas(Modifier.weight(1f).height(130.dp).semantics { contentDescription = "$title from ${num(pts.first().second)} to ${num(pts.last().second)} $unit" }
                 .pointerInput(pts) { detectTapGestures { at = near(it.x, size.width) } }.pointerInput(pts) { detectHorizontalDragGestures { c, _ -> at = near(c.position.x, size.width) } }) {
                 fun p(i: Int) = Offset(((pts[i].first - x0) / (x1 - x0) * size.width).toFloat(), ((1 - (pts[i].second - lo) / (hi - lo)) * size.height).toFloat())
                 for (k in 0..2) drawLine(Line, Offset(0f, size.height * k / 2), Offset(size.width, size.height * k / 2), 1f)
+                marks.forEach { val px = ((it - x0) / (x1 - x0) * size.width).toFloat(); drawLine(Amber, Offset(px, 0f), Offset(px, size.height), 1.5.dp.toPx()) }
+                if (pts.size < 30) pts.indices.forEach { drawCircle(Series, 3.dp.toPx(), p(it)) }
                 drawPath(Path().apply { pts.indices.forEach { i -> val o = p(i); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }, Series, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
                 at?.let { val o = p(it); drawLine(Dim, Offset(o.x, 0f), Offset(o.x, size.height), 1.dp.toPx()); drawCircle(Card, 6.dp.toPx(), o); drawCircle(Series, 4.dp.toPx(), o) }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 52.dp), Arrangement.SpaceBetween) { Text(hm(x0), color = Dim, fontSize = 11.sp); Text(hm(x1), color = Dim, fontSize = 11.sp) }
+        Row(Modifier.fillMaxWidth().padding(start = 52.dp), Arrangement.SpaceBetween) { Text(x(x0), color = Dim, fontSize = 11.sp); Text(x(x1), color = Dim, fontSize = 11.sp) }
     }
 }
 
@@ -274,13 +397,17 @@ private fun checks(act: MainActivity): List<Check> {
     fun set(n: Config) { c = n; store.config = n }
     Page("Settings", back) {
         Note(if (c.isStandard) "Standard settings. Results are ranked." else "Custom settings. Results are saved but unranked.")
+        Note("These apply to the torture profile, the stability loop and the quick benchmark. Other profiles always use their own settings.")
         Choice("Seconds per test", listOf(5, 10, 20, 40, 60), c.phaseSec) { set(c.copy(phaseSec = it)) }
         Choice("3D scene height", listOf(720, 1080, 1440, 2160), c.renderHeight) { set(c.copy(renderHeight = it)) }
         Choice("Screen brightness %", listOf(1, 25, 50, 75, 100), c.brightnessPct) { set(c.copy(brightnessPct = it)) }
         Choice("CPU threads (0 = all cores)", listOf(0, 1, 2, 4, 8, 16), c.threads) { set(c.copy(threads = it)) }
         Heading("Tests")
-        Panel { Phase.entries.forEach { p -> Toggle(p.label, p in c.phases) { on -> val n = if (on) c.phases + p else c.phases - p; if (n.isNotEmpty()) set(c.copy(phases = n)) } } }
+        Panel { Phase.entries.filter { it in Profile.TORTURE.phases && (it != Phase.NPU || Npu.BUILT_IN) }.forEach { p -> Toggle(p.label, p in c.phases) { on -> val n = if (on) c.phases + p else c.phases - p; if (n.isNotEmpty()) set(c.copy(phases = n)) } } }
         if (!c.isStandard) OutlinedButton({ set(Config()) }) { Text("Restore standard settings") }
+        Heading("After a drain")
+        var re by remember { mutableStateOf(store.prefs.getBoolean("autoRecharge", true)) }
+        Panel { Toggle("Record the recharge", re) { re = it; store.prefs.edit().putBoolean("autoRecharge", it).apply() }; Note("When the phone starts again after a drain test, logs charging speed and heat up to 100%.") }
         Heading("Automation")
         Panel { Toggle("Allow adb automation", auto) { auto = it; store.prefs.edit().putBoolean("automation", it).apply() }; Note("Lets a connected computer, or another app on this phone, start tests. Leave it off when you don't need it.") }
     }
@@ -292,10 +419,11 @@ private fun checks(act: MainActivity): List<Check> {
     val ctx = LocalContext.current; val probe = remember { Probe(ctx) }; var s by remember { mutableStateOf(probe.sample(0, true, false)) }
     LaunchedEffect(Unit) { while (true) { delay(1500); s = probe.sample(0, true, false) } }
     val mem = remember { android.app.ActivityManager.MemoryInfo().also { ctx.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) } }
+    var vk by remember { mutableStateOf("Checking") }; LaunchedEffect(Unit) { vk = withContext(Dispatchers.IO) { Native.vkInfo().let { if (it.startsWith("!")) "Unavailable: ${it.drop(1)}" else it } } }
     val dev = remember { Devices.find(Build.MODEL) }; val dm = ctx.resources.displayMetrics
     Page("Phone info", back) {
         Panel { Pair2("Phone", dev?.name ?: "${Build.MANUFACTURER} ${Build.MODEL}"); Pair2("Model", Build.MODEL); Pair2("Chip", if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE)
-            Pair2("CPU cores", "${Runtime.getRuntime().availableProcessors()}"); if (Gpu.info.isNotEmpty()) Pair2("GPU", Gpu.info); Pair2("Memory", "%.1f GB".format(mem.totalMem / 1e9)); Pair2("Storage", "${Probe.storageGb(ctx)} GB")
+            Pair2("CPU cores", "${Runtime.getRuntime().availableProcessors()}"); if (Gpu.info.isNotEmpty()) Pair2("GPU", Gpu.info); Pair2("Vulkan", vk); Pair2("NPU test", Npu.info); Pair2("Memory", "%.1f GB".format(mem.totalMem / 1e9)); Pair2("Storage", "${Probe.storageGb(ctx)} GB")
             Pair2("Screen now", "${dm.widthPixels} × ${dm.heightPixels}, ${ctx.display.refreshRate.roundToInt()} Hz"); Pair2("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"); dev?.let { Pair2("Rated battery", "${it.batteryMah} mAh") } }
         Heading("Right now"); Panel { Pair2("Battery", "${s.level}%"); Pair2("Temperature", "${s.batC} °C"); Pair2("Voltage", "%.2f V".format(s.mv / 1000.0)); Pair2("Current", "%.0f mA".format(s.ma)); Pair2("Fastest core", if (s.mhz > 0) "${s.mhz} MHz" else "Not reported"); Pair2("Heat status", "${s.thermal} of 6") }
     }

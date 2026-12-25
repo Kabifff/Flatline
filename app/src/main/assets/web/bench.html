@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{margin:0;background:#fff;color:#222;font:16px/1.55 sans-serif}main{max-width:44em;margin:auto;padding:16px}
+h1{font-size:1.7em;line-height:1.2}h2{font-size:1.25em}.c{display:grid;grid-template-columns:repeat(auto-fill,minmax(9em,1fr));gap:10px}
+.c div{padding:10px;border-radius:10px;background:linear-gradient(135deg,#dbeafe,#fde9c8);box-shadow:0 2px 6px #0003}
+table{width:100%;border-collapse:collapse;font-size:.9em}td{border-bottom:1px solid #ddd;padding:5px}tr:nth-child(odd){background:#f6f6f4}
+p:first-of-type::first-letter{font-size:2.4em;float:left;line-height:.9;padding-right:.1em}canvas{width:100%;border-radius:10px}
+</style></head><body><main id="m"></main><script>
+"use strict";
+// Fixed pseudo-random numbers, so every run lays out exactly the same pages.
+let s=1;const R=n=>{s=Math.imul(s^s>>>15,s|1);s^=s+Math.imul(s^s>>>7,s|61);return((s^s>>>14)>>>0)%n};
+const W="battery phone signal river quiet paper window garden measure copper winter market yellow engine letter harbor simple bridge morning circle".split(" ");
+const say=n=>Array.from({length:n},()=>W[R(W.length)]).join(" ");
+const article=id=>{s=id+1;return `<h1>${say(6)}</h1>`+Array.from({length:4},()=>`<h2>${say(3)}</h2><p>${say(70)}</p><p>${say(50)} <b>${say(3)}</b> <a href="#">${say(2)}</a>.</p>`).join("")
+ +`<div class="c">${Array.from({length:12},()=>`<div>${say(5)}</div>`).join("")}</div><canvas width="600" height="300"></canvas><table>${Array.from({length:30},(_,i)=>`<tr><td>${i}</td><td>${say(2)}</td><td>${R(1e4)}</td></tr>`).join("")}</table>`};
+const m=document.getElementById("m");
+function draw(c,seed){const g=c.getContext("2d");g.fillStyle="#101820";g.fillRect(0,0,600,300);for(let i=0;i<120;i++){g.beginPath();g.strokeStyle=`hsl(${(i*3+seed)%360} 80% 60%)`;g.moveTo(0,150);for(let x=0;x<=600;x+=20)g.lineTo(x,150+Math.sin(x*.02+i*.2+seed)*i);g.stroke()}}
+// One page: build it, lay it out, restyle it, sort its table, run some script, draw its chart.
+function page(id){
+ m.innerHTML=article(id);let h=m.offsetHeight;
+ for(const w of ["70%","85%","100%"]){m.style.width=w;h+=m.offsetHeight}m.style.width="";
+ const b=m.querySelector("tbody");[...b.rows].sort((x,y)=>x.cells[2].textContent-y.cells[2].textContent).forEach(r=>b.append(r));h+=b.offsetHeight;
+ const d=JSON.parse(JSON.stringify(Array.from({length:800},(_,i)=>({id:i,name:say(2),v:R(1e6)}))));const t=new Map;
+ for(const x of d.filter(x=>x.v%3).sort((a,b)=>a.v-b.v))t.set(x.name,(t.get(x.name)||0)+x.v);
+ h+=m.textContent.replace(/\b(\w)(\w*)\b/g,(_,a,z)=>a.toUpperCase()+z).length+t.size;
+ draw(m.querySelector("canvas"),id);return h}
+let live=0;
+const done=(id,v)=>{if(id===live&&window.Host)Host.done(id,v);window.last=v};
+function bench(id,ms){live=id;const ch=new MessageChannel,t0=performance.now();let n=0,sum=0;
+ ch.port1.onmessage=()=>{if(id!==live)return;sum+=page(n++%50);const t=performance.now()-t0;t<ms?ch.port2.postMessage(0):done(id,sum>0?n*1000/t:-1)};ch.port2.postMessage(0)}
+// Reading: flick, pause, flick. Smooth = share of scrolling frames that arrived on time.
+function browse(id,ms){live=id;const t0=performance.now(),gaps=[];let last=0,k=0;m.innerHTML="";
+ for(let i=0;i<8;i++){const d=document.createElement("section");d.innerHTML=article(i);draw(d.querySelector("canvas"),i);m.append(d)}
+ scrollTo(0,0);const f=now=>{if(id!==live)return;const t=now-t0;if(t>=ms){
+   if(gaps.length<30)return done(id,-1);const mid=[...gaps].sort((a,b)=>a-b)[gaps.length>>1];return done(id,100*gaps.filter(g=>g<mid*1.5).length/gaps.length)}
+  const p=t%4000;if(p<1200){if(last&&now-last<500)gaps.push(now-last);last=now;const e=document.documentElement;const v=(1-p/1200)*window.innerHeight*.045;
+   if(e.scrollTop+innerHeight>=e.scrollHeight-4)k=1;if(e.scrollTop<=0)k=0;scrollBy(0,k?-v:v);requestAnimationFrame(f)}
+  else{last=0;setTimeout(()=>requestAnimationFrame(f),Math.max(0,Math.min(4000-p,ms-t)))}};requestAnimationFrame(f)}
+function still(id){live=id;m.innerHTML=article(id);draw(m.querySelector('canvas'),id);scrollTo(0,0)}
+function halt(){live=0}
+</script></body></html>

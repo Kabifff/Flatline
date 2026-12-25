@@ -19,17 +19,22 @@ class Probe(private val ctx: Context) {
 
     fun sample(el: Long, visible: Boolean, cooling: Boolean): Sample {
         val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: Intent()
-        val head = if (Build.VERSION.SDK_INT >= 30) pm.getThermalHeadroom(0).toDouble() else Double.NaN
+        val head = pm.getThermalHeadroom(0).toDouble()
         return Sample(el, i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1),
             i.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0), milliamps(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)),
             i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10.0, pm.currentThermalStatus, if (head.isFinite()) head else 0.0,
             freqFiles.maxOf { f -> runCatching { f.readText().trim().toInt() / 1000 }.getOrDefault(0) }, visible,
-            i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0, pm.isPowerSaveMode, cooling)
+            i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0, pm.isPowerSaveMode, cooling, chargeMah(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)))
     }
+
+    fun isFull() = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) == BatteryManager.BATTERY_STATUS_FULL
 
     companion object {
         /** Android specifies microamps, but many Samsung phones report milliamps. No phone draws 30 A, or runs this test on 30 mA. */
         fun milliamps(raw: Long): Double = if (raw == Long.MIN_VALUE) 0.0 else abs(raw).let { if (it > 30_000) it / 1000.0 else it.toDouble() }
+
+        /** Microamp-hours, as specified. Anything that isn't a plausible phone battery counts as not reported. */
+        fun chargeMah(raw: Int): Double = (raw / 1000.0).let { if (it in 1.0..20_000.0) it else 0.0 }
 
         /** Marketed storage size, e.g. 512. */
         fun storageGb(ctx: Context): Int = runCatching {

@@ -62,7 +62,8 @@ class RunService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         channel(this, "run", "Test in progress", NotificationManager.IMPORTANCE_LOW)
-        val note = Notification.Builder(this, "run").setSmallIcon(R.drawable.ic_stat).setContentTitle("Stress test running").setContentText("Keep the app open and unplugged")
+        val charging = intent?.getStringExtra("mode") == Mode.RECHARGE.name
+        val note = Notification.Builder(this, "run").setSmallIcon(R.drawable.ic_stat).setContentTitle(if (charging) "Recording the recharge" else "Stress test running").setContentText(if (charging) "Keep the charger connected. You can use the phone" else "Keep the app open and unplugged")
             .setOngoing(true).setContentIntent(openApp(this)).build()
         ServiceCompat.startForeground(this, NOTE_ID, note, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         if (intent == null) { stopSelf(); return START_NOT_STICKY }
@@ -89,7 +90,9 @@ class RunService : Service() {
             val firstLoop = (old?.measures?.maxOfOrNull { it.loop } ?: 0) + 1
             live.value = Live(id, mode, cfg, takeSample(), null, firstLoop, old?.samples?.firstOrNull()?.el ?: now(), emptyList())
             sampler = Thread({ sampleLoop() }, "sampler").apply { start() }
-            val loops = when (mode) { Mode.DRAIN -> Int.MAX_VALUE; Mode.STRESS -> STRESS_LOOPS; Mode.QUICK -> 1 }
+            if (mode == Mode.RECHARGE) recharge()
+            else if (Phase.VERIFY in cfg.phases) Native.learn()
+            val loops = when (mode) { Mode.DRAIN -> Int.MAX_VALUE; Mode.STRESS -> STRESS_LOOPS; Mode.QUICK -> 1; Mode.RECHARGE -> 0 }
             var loop = firstLoop
             while (loop <= loops && !stopping) { runLoop(loop, cfg); loop++ }
             event("end", if (stopping) "stopped" else "finished")
@@ -97,7 +100,7 @@ class RunService : Service() {
             Log.e("Flatline", "Run failed", t)
             runCatching { event("error", t.toString()); event("end", "stopped") }
         } finally {
-            sampling = false; sampler?.interrupt(); sampler?.join(6000); Gpu.stop()
+            sampling = false; sampler?.interrupt(); sampler?.join(6000); Gpu.stop(); Native.vkClose(); Npu.close(); Video.close()
             shutdown?.let { unregisterReceiver(it) }
             runCatching { journal.close() }
             id?.let { i -> store.load(i)?.let { store.writeExport(it, store.summary(it)) }; finished.value = i }
@@ -110,7 +113,7 @@ class RunService : Service() {
         val gb = Probe.storageGb(this)
         return JSONObject().put("t", "start").put("id", id).put("mode", mode.name).put("config", cfg.toJson()).put("boot", store.bootCount)
             .put("wall", System.currentTimeMillis()).put("el", now()).put("app", packageManager.getPackageInfo(packageName, 0).versionName)
-            .put("model", Build.MODEL).put("device", Devices.find(Build.MODEL)?.name ?: "${Build.MANUFACTURER} ${Build.MODEL}").put("storageGb", gb)
+            .put("scoreVersion", SCORE_VERSION).put("model", Build.MODEL).put("device", Devices.find(Build.MODEL)?.name ?: "${Build.MANUFACTURER} ${Build.MODEL}").put("storageGb", gb)
             .put("target", Devices.isTarget(Build.MODEL, gb)).put("android", Build.VERSION.RELEASE).put("build", Build.DISPLAY)
             .put("soc", if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE).put("emulator", Store.isEmulator)
     }
@@ -121,7 +124,7 @@ class RunService : Service() {
     private fun takeSample(): Sample {
         val s = probe.sample(now(), Gpu.view != null, cooling)
         journal.write(JSONObject().put("t", "s").put("el", s.el).put("lvl", s.level).put("mv", s.mv).put("ma", s.ma).put("tc", s.batC).put("th", s.thermal)
-            .put("hr", s.headroom).put("mhz", s.mhz).put("vis", s.visible).put("plug", s.plugged).put("ps", s.saver).put("cool", s.cooling))
+            .put("hr", s.headroom).put("mhz", s.mhz).put("vis", s.visible).put("plug", s.plugged).put("ps", s.saver).put("cool", s.cooling).put("cc", s.chargeMah))
         return s
     }
 
@@ -129,13 +132,27 @@ class RunService : Service() {
         while (sampling) {
             try {
                 val level = live.value?.sample?.level ?: 100
-                Thread.sleep(if (level <= 3) 2000 else 5000)
+                val charging = live.value?.mode == Mode.RECHARGE
+                Thread.sleep(if (charging) 10_000 else if (level <= 3) 2000 else 5000)
                 val s = takeSample()
                 live.value = live.value?.copy(sample = s)
+                if (charging) continue
                 val hot = s.batC >= PAUSE_C || s.thermal >= PowerManager.THERMAL_STATUS_CRITICAL
                 if (!cooling && hot) { cooling = true; Native.cancel(true); event("cooling", "${s.batC} C, thermal status ${s.thermal}") }
                 else if (cooling && s.batC < RESUME_C && s.thermal < PowerManager.THERMAL_STATUS_CRITICAL) { event("cooled", "${s.batC} C"); cooling = false }
             } catch (_: InterruptedException) { return } catch (t: Exception) { Log.e("Flatline", "Sample failed", t) }
+        }
+    }
+
+    /** Records until the battery is full. Ends early if the charger stays away. */
+    private fun recharge() {
+        val start = now(); var plugged = 0L; var at100 = 0L
+        while (!stopping) {
+            Thread.sleep(1000); val s = live.value?.sample ?: continue
+            if (s.plugged) plugged = now()
+            if (s.level >= 100 && at100 == 0L) at100 = now()
+            if (s.level >= 100 && (probe.isFull() || now() - at100 > 15 * 60_000)) return
+            if (now() - maxOf(plugged, start) > (if (plugged == 0L) 10 else 3) * 60_000) { event("unplugged", "${s.level}%"); stopping = true }
         }
     }
 
@@ -152,13 +169,13 @@ class RunService : Service() {
                 live.value = live.value?.copy(phase = phase, loop = loop)
                 val r = try { runPhase(phase, cfg) } catch (e: Exception) { Log.e("Flatline", "$phase failed", e); event("phase_failed", "$phase: $e"); emptyMap() }
                 if (halted()) continue
-                if (r.isEmpty()) event("skipped", phase.name)
+                if (r.isEmpty() && Metric.entries.any { it.phase == phase }) event("skipped", phase.name)
                 for ((m, v) in r) if (v.isFinite() && v > 0) { got[m] = v; journal.write(JSONObject().put("t", "m").put("el", now()).put("loop", loop).put("k", m.key).put("v", v)) }
                 break
             }
         }
         if (stopping) return
-        val base = store.baseline(); val w = got.keys.sumOf { it.weight }
+        val base = store.baseline(cfg.profile); val w = got.keys.sumOf { it.weight }
         if (w > 0) { val x = 1000 * exp(got.entries.sumOf { (m, v) -> ln(Scoring.ratio(m, v, base.values.getValue(m))) * m.weight } / w); live.value = live.value?.let { it.copy(loopScores = it.loopScores + x) } }
         // With nothing measurable (for example only GPU tests while in the background) don't spin.
         else Thread.sleep(1000)
@@ -189,7 +206,44 @@ class RunService : Service() {
                 val f = gpu(Gpu.Job.SCENE, 2 * ms, cfg)?.let { Gpu.fps(it) }
                 cpu.join(); if (f == null) emptyMap() else mapOf(Metric.BURN_GPU to f.first)
             }
+            Phase.VULKAN -> vulkan(false, cfg.renderHeight, ms, Metric.VK_SCENE)
+            Phase.RAYS -> vulkan(true, cfg.renderHeight * 3 / 4, ms, Metric.VK_RAYS)
+            Phase.NPU -> (if (Npu.BUILT_IN) Npu.rate(this, ms, ::halted) else null).also { once("npu", Npu.info) }?.let { mapOf(Metric.NPU_I8 to it) }.orEmpty()
+            Phase.VIDEO -> mapOf(Metric.VIDEO_ENC to Video.encodeRate(ms / 2, ::halted), Metric.VIDEO_DEC to Video.decodeRate(ms / 2, ::halted)).also { once("codec", Video.info) }
+            Phase.WEB -> web("bench", ms)?.let { mapOf(Metric.WEB to it) }.orEmpty()
+            Phase.BROWSE -> web("browse", ms)?.let { mapOf(Metric.BROWSE to it) }.orEmpty()
+            Phase.VERIFY -> { verify(th, ms); emptyMap() }
+            Phase.GAME -> {
+                val end = now() + ms
+                // Three threads busy about 40% of the time, like a game's logic, physics and audio.
+                val cpu = List(3) { k -> Thread { var x = 1.0 + k; while (now() < end && !halted()) { val t = System.nanoTime(); while (System.nanoTime() - t < 6_500_000L) repeat(500) { x = x * 1.0000001 + 1e-9 }; Thread.sleep(10) }; if (x == 0.0) Log.v("Flatline", "") }.apply { start() } }
+                val f = gpu(Gpu.Job.GAME, ms, cfg)?.let { Gpu.paced(it) }; cpu.forEach { it.join() }
+                if (f == null) emptyMap() else mapOf(Metric.GAME_FPS to f)
+            }
+            Phase.PLAYBACK -> onVideo { s, stop -> Video.play(s, ms, stop) }?.let { mapOf(Metric.PLAY to it) }.orEmpty()
+            Phase.CAMERA -> onVideo { s, stop -> Camera.record(this, s, ms, stop) }?.let { mapOf(Metric.CAMERA to minOf(it, 30.0)) }.orEmpty()
+            Phase.LIGHT -> { Stage.await(::halted) { Stage.web }?.still(); val end = now() + ms; while (now() < end && !halted()) { Work.everydayRate(200, ::halted); Thread.sleep(800) }; emptyMap() }
+            Phase.IDLE -> { Stage.await(::halted) { Stage.web }?.still(); val end = now() + ms; while (now() < end && !halted()) Thread.sleep(200); emptyMap() }
         }
+    }
+
+    private val logged = HashSet<String>()
+    private fun once(kind: String, detail: String) { if (detail.isNotEmpty() && logged.add(kind)) event(kind, detail) }
+
+    private fun vulkan(rays: Boolean, height: Int, ms: Int, m: Metric): Map<Metric, Double> {
+        val info = Native.vkInfo(); once("vulkan", info); if (info.startsWith("!")) return emptyMap()
+        return Gpu.fps(Native.vkFrames(rays, height, ms).toList())?.let { mapOf(m to it.first) }.orEmpty()
+    }
+    private fun web(what: String, ms: Int): Double? = Stage.await(::halted) { Stage.web }?.measure(what, ms, ::halted)
+    /** Runs a test on the on-screen video surface, and stops it if the surface goes away. */
+    private fun onVideo(test: (android.view.Surface, () -> Boolean) -> Double?): Double? {
+        val s = Stage.await(::halted) { Stage.video } ?: return null; val stop = { halted() || Stage.video !== s }
+        return test(s, stop).takeIf { !stop() }
+    }
+    private fun verify(threads: Int, ms: Int) {
+        val r = Native.verify(threads, ms * 3 / 4); var n = 0L; var bad = 0L; var seed = 1; val end = now() + ms / 4
+        if (!Native.vkInfo().startsWith("!")) while (now() < end && !halted()) { val g = Native.vkCheck(seed++) ?: break; n += g[0]; bad += g[1] }
+        if (!halted()) journal.write(JSONObject().put("t", "c").put("el", now()).put("loop", live.value?.loop ?: 0).put("n", r[0]).put("bad", r[1]).put("core", r[2]).put("gn", n).put("gbad", bad))
     }
 
     /** Null when the app is not on screen, since Android only lets a visible app draw. */
@@ -215,12 +269,14 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 val done = Store(ctx).finishAfterBoot()
                 RunService.channel(ctx, "result", "Test results", NotificationManager.IMPORTANCE_HIGH)
-                for ((run, s) in done) {
+                Reminders.schedule(ctx)
+                for ((run, s) in done.filter { it.first.mode != Mode.RECHARGE }) {
                     val title = s.score?.let { "Score: $it" } ?: s.outcome.label
                     val text = "%s · %d:%02d of load · %d loops".format(s.outcome.label, s.runtimeMin.toInt() / 60, s.runtimeMin.toInt() % 60, s.loops)
                     ctx.getSystemService(NotificationManager::class.java).notify(run.id.hashCode(), Notification.Builder(ctx, "result").setSmallIcon(R.drawable.ic_stat)
                         .setContentTitle(title).setContentText(text).setAutoCancel(true).setContentIntent(RunService.openApp(ctx, run.id)).build())
                 }
+                if (Store(ctx).prefs.getBoolean("autoRecharge", true) && done.any { (r, s) -> r.mode == Mode.DRAIN && s.outcome == Outcome.DRAINED }) RunService.start(ctx, Mode.RECHARGE, Config())
             } catch (t: Throwable) { Log.e("Flatline", "Scoring after boot failed", t) } finally { pending.finish() }
         }.start()
     }

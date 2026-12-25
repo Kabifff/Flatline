@@ -20,7 +20,17 @@ struct StorageResult { double seqWriteMBs, seqReadMBs, randReadIops, randWriteIo
 // Writes at most fileMb of sequential data, plus up to 16 MB of random writes, then deletes the file.
 bool storageTest(const std::string& path, int fileMb, int msPerPart, StorageResult& out);
 
+// ---------- Error checking ----------
+// Repeats deterministic work and compares a digest of the output with a known answer.
+static const int CHECKS = 7;            // sha, compress, sort, int8 net have fixed answers; n-body, FFT, float net are learned at the start
+using Digests = uint64_t[CHECKS];
+void learnDigests(Digests out);         // best of three, taken while the phone is cool
+struct CheckResult { int64_t checks = 0, errors = 0; int badCore = -1; };
+CheckResult verify(int threads, int ms, const Digests expected);
+extern std::atomic<int> g_fault;        // tests only: corrupts this many upcoming results
+
 // Exposed for correctness tests.
+uint64_t knownDigest(int check); // recomputes a fixed answer; used to generate KNOWN
 void sha256(const uint8_t* d, size_t n, uint8_t out[32]);
 size_t lzCompress(const uint8_t* in, size_t n, uint8_t* out);
 size_t lzDecompress(const uint8_t* in, size_t n, uint8_t* out);

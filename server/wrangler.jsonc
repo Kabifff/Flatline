@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flatline-leaderboard",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+  "observability": { "enabled": false }, // no request logs: nothing about who submitted is kept
+  "triggers": { "crons": ["17 4 * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "flatline", "database_id": "REPLACE_WITH_YOUR_DATABASE_ID", "migrations_dir": "migrations" }],
+  "vars": {
+    "PACKAGE": "app.flatline",
+    // SHA-256 of the certificate that signs the app you distribute, in lowercase hex, comma-separated. See README.
+    "SIGNERS": ""
+  }
+}

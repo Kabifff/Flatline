@@ -1,0 +1,224 @@
+{
+ "profiles": {
+  "MIXED": {
+   "loopMin": 2.5,
+   "runtime": 540,
+   "label": "Mixed use",
+   "stability": 0.95,
+   "phases": [
+    "GAME",
+    "PLAYBACK",
+    "BROWSE",
+    "LIGHT",
+    "IDLE"
+   ]
+  },
+  "VIDEO": {
+   "loopMin": 0.5,
+   "runtime": 1100,
+   "label": "Video",
+   "stability": 0.95,
+   "phases": ["PLAYBACK"]
+  },
+  "CAMERA": {
+   "loopMin": 0.5,
+   "runtime": 270,
+   "label": "Camera",
+   "stability": 0.95,
+   "phases": ["CAMERA"]
+  },
+  "TORTURE": {
+   "loopMin": 2.5,
+   "runtime": 200,
+   "label": "Torture",
+   "stability": 0.7,
+   "phases": [
+    "CPU_SINGLE",
+    "CPU_MULTI",
+    "GPU_SCENE",
+    "GPU_COMPUTE",
+    "VULKAN",
+    "RAYS",
+    "MEMORY",
+    "STORAGE",
+    "AI",
+    "NPU",
+    "VIDEO",
+    "WEB",
+    "WORK",
+    "BURN",
+    "VERIFY"
+   ]
+  },
+  "GAMING": {
+   "loopMin": 0.5,
+   "runtime": 330,
+   "label": "Gaming",
+   "stability": 0.95,
+   "phases": ["GAME"]
+  }
+ },
+ "metrics": {
+  "mem_copy": {
+   "phase": "MEMORY",
+   "reference": 30,
+   "lower": false,
+   "weight": 0.04
+  },
+  "play": {
+   "phase": "PLAYBACK",
+   "reference": 100,
+   "max": 100,
+   "lower": false,
+   "weight": 1
+  },
+  "video_dec": {
+   "phase": "VIDEO",
+   "reference": 480,
+   "lower": false,
+   "weight": 0.03
+  },
+  "gpu_compute": {
+   "phase": "GPU_COMPUTE",
+   "reference": 1200,
+   "lower": false,
+   "weight": 0.06
+  },
+  "game_fps": {
+   "phase": "GAME",
+   "reference": 60,
+   "max": 60,
+   "lower": false,
+   "weight": 1
+  },
+  "burn_gpu": {
+   "phase": "BURN",
+   "reference": 45,
+   "lower": false,
+   "weight": 0.04
+  },
+  "ai_f32": {
+   "phase": "AI",
+   "reference": 2500,
+   "lower": false,
+   "weight": 0.03
+  },
+  "web": {
+   "phase": "WEB",
+   "reference": 150,
+   "lower": false,
+   "weight": 0.06
+  },
+  "cpu_single": {
+   "phase": "CPU_SINGLE",
+   "reference": 9000,
+   "lower": false,
+   "weight": 0.12
+  },
+  "camera": {
+   "phase": "CAMERA",
+   "reference": 30,
+   "max": 30,
+   "lower": false,
+   "weight": 1
+  },
+  "gpu_scene": {
+   "phase": "GPU_SCENE",
+   "reference": 60,
+   "lower": false,
+   "weight": 0.07
+  },
+  "gpu_low": {
+   "phase": "GPU_SCENE",
+   "reference": 45,
+   "lower": false,
+   "weight": 0.02
+  },
+  "cpu_multi": {
+   "phase": "CPU_MULTI",
+   "reference": 42000,
+   "lower": false,
+   "weight": 0.15
+  },
+  "vk_scene": {
+   "phase": "VULKAN",
+   "reference": 60,
+   "lower": false,
+   "weight": 0.13
+  },
+  "work": {
+   "phase": "WORK",
+   "reference": 30,
+   "lower": false,
+   "weight": 0.06
+  },
+  "sto_rand_w": {
+   "phase": "STORAGE",
+   "reference": 9000,
+   "lower": false,
+   "weight": 0.015
+  },
+  "sto_rand_r": {
+   "phase": "STORAGE",
+   "reference": 10000,
+   "lower": false,
+   "weight": 0.025
+  },
+  "ai_i8": {
+   "phase": "AI",
+   "reference": 2500,
+   "lower": false,
+   "weight": 0.03
+  },
+  "npu_i8": {
+   "phase": "NPU",
+   "reference": 1500,
+   "lower": false,
+   "weight": 0
+  },
+  "video_enc": {
+   "phase": "VIDEO",
+   "reference": 240,
+   "lower": false,
+   "weight": 0.04
+  },
+  "vk_rays": {
+   "phase": "RAYS",
+   "reference": 60,
+   "lower": false,
+   "weight": 0
+  },
+  "mem_lat": {
+   "phase": "MEMORY",
+   "reference": 130,
+   "lower": true,
+   "weight": 0.03
+  },
+  "sto_seq_r": {
+   "phase": "STORAGE",
+   "reference": 3000,
+   "lower": false,
+   "weight": 0.015
+  },
+  "sto_seq_w": {
+   "phase": "STORAGE",
+   "reference": 2000,
+   "lower": false,
+   "weight": 0.015
+  },
+  "sto_db": {
+   "phase": "STORAGE",
+   "reference": 150000,
+   "lower": false,
+   "weight": 0.02
+  },
+  "browse": {
+   "phase": "BROWSE",
+   "reference": 100,
+   "max": 100,
+   "lower": false,
+   "weight": 1
+  }
+ },
+ "version": 2
+}

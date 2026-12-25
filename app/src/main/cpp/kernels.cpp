@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <sched.h>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -173,6 +174,13 @@ double memLatencyNs(int ms) {
     g_sink += x; return g_cancel ? -1 : el * 1e9 / double(c);
 }
 
+static uint64_t fnv(const void* d, size_t n) {
+    uint64_t h = 1469598103934665603ull; auto* p = static_cast<const uint8_t*>(d);
+    for (; n >= 8; n -= 8, p += 8) { uint64_t v; memcpy(&v, p, 8); h = (h ^ v) * 1099511628211ull; h ^= h >> 29; }
+    while (n--) h = (h ^ *p++) * 1099511628211ull;
+    return h;
+}
+
 // CNN-like inference: 3x3 conv (3->16), 3x3 conv (16->32) on 64x64, then a dense layer to 64 classes.
 template <class T, class Acc> struct TinyNet {
     static const int S = 64; std::vector<T> in, w1, w2, w3; std::vector<Acc> a1, a2; std::vector<T> f1, f2;
@@ -192,6 +200,7 @@ template <class T, class Acc> struct TinyNet {
         }
         for (size_t i = 0; i < y.size(); i++) y[i] = act(acc[i]);
     }
+    uint64_t digest() { conv(in, 3, w1, 16, a1, f1); conv(f1, 16, w2, 32, a2, f2); return fnv(a2.data(), a2.size() * sizeof(Acc)); }
     void run() {
         conv(in, 3, w1, 16, a1, f1); conv(f1, 16, w2, 32, a2, f2);
         Acc pool[32] = {}, out[64] = {};
@@ -202,6 +211,40 @@ template <class T, class Acc> struct TinyNet {
 };
 double aiFloatRate(int th, int ms) { return parallelRate(th, ms, [](int t) { auto n = std::make_shared<TinyNet<float, float>>(t); return [n] { n->run(); }; }); }
 double aiInt8Rate(int th, int ms) { return parallelRate(th, ms, [](int t) { auto n = std::make_shared<TinyNet<int8_t, int32_t>>(t); return [n] { n->run(); }; }); }
+
+std::atomic<int> g_fault{0};
+static uint64_t digest(int c) {
+    if (c == 3) return TinyNet<int8_t, int32_t>(42).digest();
+    if (c == 6) return TinyNet<float, float>(42).digest();
+    static const int kernel[] = {SHA256, COMPRESS, SORT, 0, NBODY, FFT}; int k = kernel[c]; CpuState s(k, 42);
+    if (k == COMPRESS) { // round trip, so both directions are checked
+        size_t n = lzCompress(s.buf.data(), s.buf.size(), s.out.data()); std::vector<uint8_t> back(s.buf.size() + 256); size_t m = lzDecompress(s.out.data(), n, back.data());
+        return fnv(s.out.data(), n) ^ (m == s.buf.size() && !memcmp(back.data(), s.buf.data(), m) ? 0 : 1);
+    }
+    for (int i = 0; i < 4; i++) s.unit(k);
+    return k == SHA256 ? fnv(s.buf.data(), s.buf.size()) : k == SORT ? fnv(s.u.data(), s.u.size() * 4) : fnv(s.f.data(), s.f.size() * 4);
+}
+uint64_t knownDigest(int c) { return digest(c); }
+static const uint64_t KNOWN[4] = {0x967b464e5525a26cull, 0xfb0c630d96c6433eull, 0x81e0d174b035aaaeull, 0x6e48100ebbfbf801ull};
+void learnDigests(Digests out) {
+    for (int c = 0; c < CHECKS; c++) { uint64_t a = digest(c), b = digest(c); out[c] = c < 4 ? KNOWN[c] : a == b ? a : digest(c); }
+}
+CheckResult verify(int threads, int ms, const Digests expected) {
+    threads = std::max(1, std::min(threads, 64)); std::vector<CheckResult> res(threads); std::vector<std::thread> ts; auto t0 = Clock::now();
+    for (int t = 0; t < threads; t++) ts.emplace_back([&, t] {
+        cpu_set_t one; CPU_ZERO(&one); CPU_SET(t, &one); bool pinned = sched_setaffinity(0, sizeof one, &one) == 0; // so a bad core can be named
+        auto& r = res[t]; std::vector<uint64_t> mem((16u << 20) / 8); uint64_t seed = uint64_t(t) << 32;
+        auto note = [&](bool good) { r.checks++; int f = g_fault; if (f > 0 && g_fault.compare_exchange_strong(f, f - 1)) good = false; if (!good) { r.errors++; if (pinned) r.badCore = t; } };
+        do {
+            for (int c = 0; c < CHECKS && !g_cancel; c++) note(digest(c) == expected[c]);
+            seed++; for (size_t i = 0; i < mem.size(); i++) mem[i] = (i + seed) * 0x9E3779B97F4A7C15ull;
+            std::atomic_signal_fence(std::memory_order_seq_cst); uint64_t bad = 0; for (size_t i = 0; i < mem.size(); i++) bad |= mem[i] ^ ((i + seed) * 0x9E3779B97F4A7C15ull);
+            note(bad == 0);
+        } while (since(t0) * 1000 < ms && !g_cancel);
+    });
+    CheckResult sum; for (int t = 0; t < threads; t++) { ts[t].join(); sum.checks += res[t].checks; sum.errors += res[t].errors; if (res[t].badCore >= 0) sum.badCore = res[t].badCore; }
+    return sum;
+}
 
 bool storageTest(const std::string& path, int fileMb, int ms, StorageResult& out) {
     const size_t MB = 1u << 20, BLK = 4096; void* raw = nullptr;

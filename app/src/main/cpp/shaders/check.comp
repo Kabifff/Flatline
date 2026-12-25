@@ -1,0 +1,5 @@
+#version 450
+// Integer-only, so every correct GPU must produce exactly the values the CPU does. Mirrored by gpuCheckValue() in vkbench.cpp.
+layout(local_size_x=64) in; layout(binding=0) buffer B { uint d[]; };
+layout(push_constant) uniform P { uint seed; uint rounds; };
+void main(){ uint i=gl_GlobalInvocationID.x, x=i*2654435761u+seed; for(uint r=0u;r<rounds;r++){ x^=x<<13; x^=x>>17; x^=x<<5; x=x*1664525u+r; } d[i]=x; }

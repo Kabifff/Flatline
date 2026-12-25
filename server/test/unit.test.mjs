@@ -1,0 +1,20 @@
+import test from "node:test"; import assert from "node:assert/strict"; import { createHash } from "node:crypto"; import { readFileSync } from "node:fs";
+import { attest } from "../src/attest.js"; import { hex, verify } from "../src/der.js"; import { score } from "../src/score.js"; import { DIGEST, phone, root } from "./chain.mjs";
+const { cases } = JSON.parse(readFileSync(new URL("./fixture.json", import.meta.url))), copy = o => structuredClone(o);
+const opts = (x = {}) => ({ challenge: new Uint8Array(createHash("sha256").update("n").digest()), pkg: "app.flatline", signers: [hex(DIGEST)], roots: [new Uint8Array(root.spki)], revoked: {}, ...x }), u8 = c => c.map(b => new Uint8Array(b));
+
+test("scores match the app", () => { for (const c of cases) { const s = score(c.payload); for (const k of ["score", "performance", "endurance"]) assert.ok(Math.abs(s[k] - c[k]) <= 1, `${k} ${s[k]} vs ${c[k]}`); assert.ok(Math.abs(s.stability - c.stability) < 1e-6); } });
+test("impossible results are refused", () => {
+  const bad = (f, re) => { const d = copy(cases[0].payload); f(d); assert.throws(() => score(d), re); };
+  bad(d => d.scoreVersion = 1, /Update the app/); bad(d => d.errors = 1, /wrong calculations/); bad(d => d.runtimeMin *= 2, /does not match/); bad(d => d.samples.splice(20, 30), /gaps/); bad(d => d.samples[50][1] = 100, /went up/);
+  bad(d => d.samples.forEach(s => s[1] = Math.max(s[1], 40)), /Not a full drain/); bad(d => d.measures.forEach(m => { if (m[1] === "cpu_multi") m[2] *= 20; }), /Impossible result/); bad(d => d.measures = d.measures.filter(m => m[1] !== "web"), /Missing measurements: web/);
+  bad(d => d.measures.push([1, "game_fps", 60]), /another profile/); bad(d => d.measures.push([1, "constructor", 60]), /Malformed/); bad(d => d.profile = "constructor", /Unknown profile/); bad(d => d.measures[0][2] = -1, /Malformed/); bad(d => d.model = "<b>é", /Malformed/);
+  bad(d => { const m = copy(d.measures); for (let i = 1; i < 9; i++) d.measures.push(...m.map(x => [x[0] + 50 * i, x[1], x[2]])); }, /More loops/); bad(d => d.samples.forEach(s => s[2] = 55), /energy/);
+  const g = copy(cases[1].payload); g.measures[0][2] = 90; assert.throws(() => score(g), /Impossible/);
+});
+test("a genuine phone is accepted", async () => { const p = phone("n"), w = await attest(u8(p.chain), opts()); assert.equal(w.model, "SM-S948B"); const d = new TextEncoder().encode("hello"), s = new Uint8Array(p.sign(d)); assert.ok(await verify(w.spki, "1.2.840.10045.4.3.2", s, d)); assert.ok(!await verify(w.spki, "1.2.840.10045.4.3.2", s, new TextEncoder().encode("hellO"))); assert.equal((await attest(u8(phone("n", { model: null }).chain), opts())).model, null); });
+for (const [what, o, re, x] of [["software key", { level: 0 }, /secure hardware/], ["unlocked phone", { locked: false }, /unlocked/], ["modified system", { boot: 2 }, /unlocked/], ["another app", { pkg: "evil.app" }, /Not signed by the Flatline/], ["a rebuilt app", { digest: Buffer.alloc(32) }, /official build/], ["imported key", { origin: 2 }, /imported/],
+  ["bad signature", { badMid: true }, /bad signature/], ["issuer that is no authority", { midNotCa: true }, /not an authority/], ["forged record under a real key", { extend: true }, /not an authority|wrong certificate/], ["expired", { end: "20200101000000Z" }, /expired/],
+  ["another request", {}, /another request/, { challenge: new Uint8Array(32) }], ["unknown root", {}, /Google's attestation root/, { roots: [new Uint8Array(3)] }], ["revoked key", {}, /revoked/, { revoked: { 2: { status: "REVOKED" } } }]])
+  test(`refuses: ${what}`, () => assert.rejects(async () => attest(u8(phone("n", o).chain), opts(x)), re));
+test("random bytes never crash the parser badly", async () => { const base = u8(phone("n").chain); for (let i = 0; i < 400; i++) { const c = base.map(b => b.slice()), b = c[i % 3]; b[(i * 7919) % b.length] ^= 1 + i % 255; try { await attest(c, opts()); assert.fail("accepted a changed certificate"); } catch (e) { assert.ok(e instanceof Error && !/accepted/.test(e.message), e.message); } } });

@@ -17,7 +17,7 @@ import kotlin.math.sin
  * neither capped by the display's refresh rate nor changed by the phone's screen resolution.
  */
 object Gpu {
-    enum class Job { IDLE, SCENE, COMPUTE }
+    enum class Job { IDLE, SCENE, COMPUTE, GAME }
 
     @Volatile var job = Job.IDLE; private set
     @Volatile var renderHeight = 1440
@@ -39,6 +39,9 @@ object Gpu {
         return synchronized(frames) { frames.toList() }
     }
     fun record(x: Double) = synchronized(frames) { frames.add(x) }
+
+    /** Frame rate including waiting, for the capped game test. */
+    fun paced(times: List<Double>): Double? = times.drop(times.size / 20).takeIf { it.size >= 3 }?.let { minOf(60.0, it.size / it.sum()) }
 
     /** Average fps, and the fps of the slowest 1% of frames. The first tenth is warm-up. */
     fun fps(times: List<Double>): Pair<Double, Double>? {
@@ -90,7 +93,8 @@ private class StressRenderer : GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         val job = Gpu.job
         if (job == Gpu.Job.IDLE || !(if (job == Gpu.Job.COMPUTE) computeOk else ok)) { glBindFramebuffer(GL_FRAMEBUFFER, 0); glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT); return }
-        val t0 = System.nanoTime()
+        if (job == Gpu.Job.GAME) { game(); return }
+        lastGame = 0; val t0 = System.nanoTime()
         // Work in 40 ms batches, then show one frame, so waiting for vsync stays a small share of the time.
         do {
             val a = System.nanoTime()
@@ -100,6 +104,17 @@ private class StressRenderer : GLSurfaceView.Renderer {
             Gpu.record(if (job == Gpu.Job.SCENE) s else COMP_FLOP / s / 1e9)
         } while (System.nanoTime() - t0 < 40_000_000L && Gpu.job == job)
         present()
+        val err = glGetError(); if (err != 0 && Gpu.error == null) Gpu.error = "GL error 0x${err.toString(16)}"
+    }
+
+    private var lastGame = 0L
+    /** One frame every 1/60 s, like a game with a frame cap. */
+    private fun game() {
+        // Aim slightly early and let vsync do the final alignment.
+        if (lastGame != 0L) { val wait = lastGame + 15_500_000L - System.nanoTime(); if (wait > 1_000_000L) Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt()) }
+        val start = System.nanoTime(); scene(); fence(); present()
+        if (lastGame != 0L) Gpu.record((start - lastGame) / 1e9)
+        lastGame = start
         val err = glGetError(); if (err != 0 && Gpu.error == null) Gpu.error = "GL error 0x${err.toString(16)}"
     }
 
@@ -133,7 +148,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
 
     private fun present() {
         glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, sw, sh); glDisable(GL_DEPTH_TEST); glClear(GL_COLOR_BUFFER_BIT)
-        if (Gpu.job != Gpu.Job.SCENE || tex == 0) return
+        if (Gpu.job !in setOf(Gpu.Job.SCENE, Gpu.Job.GAME) || tex == 0) return
         glUseProgram(post); glBindVertexArray(emptyVao); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex)
         glUniform1f(glGetUniformLocation(post, "aspect"), sw.toFloat() / sh * 9f / 16f)
         glDrawArrays(GL_TRIANGLES, 0, 3)

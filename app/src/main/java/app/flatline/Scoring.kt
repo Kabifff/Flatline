@@ -12,7 +12,7 @@ enum class Outcome(val label: String) {
 
 data class Baseline(val values: Map<Metric, Double>, val runtimeMin: Double, val stability: Double, val name: String, val measured: Boolean) {
     companion object {
-        val PROVISIONAL = Baseline(Metric.entries.associateWith { it.reference }, 180.0, .70, "Provisional S26 Ultra estimate", false)
+        fun provisional(p: Profile) = Baseline(Metric.entries.associateWith { it.reference }, p.runtimeRef, p.stabilityRef, "Provisional S26 Ultra estimate", false)
     }
 }
 
@@ -23,6 +23,7 @@ data class Summary(
     val firstLevel: Int, val lastLevel: Int,
     /** Reasons this result must not be compared with others. Empty = ranked. */
     val caveats: List<String>,
+    val checks: Long, val errors: Long,
 )
 
 object Scoring {
@@ -62,8 +63,8 @@ object Scoring {
     fun ratio(m: Metric, value: Double, ref: Double) = if (m.lowerIsBetter) ref / value else value / ref
 
     private fun geomean(xs: List<Pair<Double, Double>>): Double? {
-        val w = xs.sumOf { it.second }
-        return if (w <= 0 || xs.any { it.first <= 0 }) null else exp(xs.sumOf { ln(it.first) * it.second } / w)
+        val scored = xs.filter { it.second > 0 }; val w = scored.sumOf { it.second }
+        return if (w <= 0 || scored.any { it.first <= 0 }) null else exp(scored.sumOf { ln(it.first) * it.second } / w)
     }
 
     fun loopIndex(run: RunData, base: Baseline): List<Pair<Int, Double>> = run.measures.groupBy { it.loop }.toSortedMap()
@@ -92,13 +93,19 @@ object Scoring {
             perf == null -> null
             run.mode == Mode.QUICK -> perf
             run.mode == Mode.STRESS -> stab?.let { perf.pow(.75) * (it / base.stability).pow(.25) }
+            // Everyday profiles are mostly about how long the phone lasts; torture is mostly about speed.
+            end != null && stab != null && run.profile != Profile.TORTURE -> perf.pow(.25) * end.pow(.65) * (stab / base.stability).pow(.10)
             end != null && stab != null -> perf.pow(.45) * end.pow(.35) * (stab / base.stability).pow(.20)
             else -> null // A drain that did not reach empty has no endurance, so it gets no overall score.
         }
         val first = run.samples.firstOrNull(); val last = run.samples.lastOrNull()
-        val caveats = buildList {
+        val checks = run.checks.sumOf { it.checks + it.gpuChecks }; val errors = run.checks.sumOf { it.errors + it.gpuErrors }
+        val caveats = if (run.mode == Mode.RECHARGE) emptyList() else buildList {
             if (!run.config.isStandard) add("Custom settings")
-            if (by.keys.size < Metric.entries.size) add("Some tests did not run")
+            val missing = (run.config.expected - by.keys).map { it.phase.label }.distinct()
+            if (missing.isNotEmpty()) add("Did not run: ${missing.joinToString(", ").lowercase()}")
+            if (run.header.optInt("scoreVersion", 1) != SCORE_VERSION) add("Older scoring version")
+            if (errors > 0) add("$errors wrong calculations")
             if (run.samples.any { it.saver }) add("Power saving was on")
             if (t.pluggedMs > 0) add("Charger was connected")
             if (run.mode == Mode.DRAIN) {
@@ -112,14 +119,14 @@ object Scoring {
         }
         fun pts(d: Double?) = d?.let { Math.round(it * 1000).toInt() }
         return Summary(out, pts(score), pts(perf), pts(end), stab, means,
-            means.entries.groupBy { it.key.group }.mapValues { (_, es) -> pts(index(es.associate { it.toPair() })) ?: 0 },
+            means.entries.groupBy { it.key.group }.mapNotNull { (g, es) -> pts(index(es.associate { it.toPair() }))?.let { g to it } }.toMap(),
             run.measures.maxOfOrNull { it.loop } ?: 0, runtime, t.coolingMs / 60000.0, t.wh,
             run.samples.maxOfOrNull { it.batC } ?: 0.0, run.samples.maxOfOrNull { it.thermal } ?: 0,
-            first?.level ?: 0, last?.level ?: 0, caveats)
+            first?.level ?: 0, last?.level ?: 0, caveats, checks, errors)
     }
 
     fun baselineFrom(run: RunData, s: Summary, name: String): Baseline? {
         if (s.outcome != Outcome.DRAINED || s.caveats.isNotEmpty() || s.stability == null) return null
-        return Baseline(s.means, s.runtimeMin, s.stability, name, true)
+        return Baseline(Baseline.provisional(run.profile).values + s.means, s.runtimeMin, s.stability, name, true)
     }
 }

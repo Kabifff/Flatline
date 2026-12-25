@@ -20,6 +20,9 @@ class MainActivity : ComponentActivity() {
     var surface: StressSurface? = null
         set(v) { field = v; if (resumed || v == null) Gpu.view = v }
     private var resumed = false
+    private var pending: Pair<Mode, Config>? = null
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> pending?.let { (m, c) -> if (ok) launch(m, c) else cameraRefused.value = true }; pending = null }
+    val cameraRefused = mutableStateOf(false)
     private var autoRun: Pair<Mode, Config>? = null
     private val askNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -36,16 +39,17 @@ class MainActivity : ComponentActivity() {
         i.getStringExtra("open")?.let { openRun.value = it }
         if (i.action == "app.flatline.RUN" && Store(this).prefs.getBoolean("automation", false)) {
             val mode = Mode.entries.find { it.name.equals(i.getStringExtra("mode"), true) } ?: Mode.QUICK
-            val d = Config()
-            autoRun = mode to Config.fromJson(JSONObject().put("phaseSec", i.getIntExtra("phaseSec", d.phaseSec)).put("renderHeight", i.getIntExtra("renderHeight", d.renderHeight))
+            val d = Config.standard(Profile.entries.find { it.name.equals(i.getStringExtra("profile"), true) } ?: Profile.TORTURE)
+            autoRun = mode to Config.fromJson(JSONObject().put("profile", d.profile.name).put("phaseSec", i.getIntExtra("phaseSec", d.phaseSec)).put("renderHeight", i.getIntExtra("renderHeight", d.renderHeight))
                 .put("brightnessPct", i.getIntExtra("brightnessPct", d.brightnessPct)).put("threads", i.getIntExtra("threads", d.threads)).put("phases", i.getStringExtra("phases") ?: ""))
         }
         i.action = Intent.ACTION_MAIN // never repeat an automated start when the activity is recreated
     }
 
     fun begin(mode: Mode, config: Config) {
-        RunService.finished.value = null; RunService.start(this, mode, config)
+        if (Phase.CAMERA in config.phases && mode != Mode.RECHARGE && !Camera.allowed(this)) { pending = mode to config; askCamera.launch(Manifest.permission.CAMERA) } else launch(mode, config)
     }
+    private fun launch(mode: Mode, config: Config) { RunService.finished.value = null; RunService.start(this, mode, config) }
     private fun requestNotifications() { if (Build.VERSION.SDK_INT >= 33) askNotify.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     /** The test owns the screen while it runs: always on, at a fixed brightness. */

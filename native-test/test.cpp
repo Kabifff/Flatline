@@ -6,6 +6,8 @@
 #include <thread>
 #include <unistd.h>
 #include <vector>
+#include <chrono>
+#include <cstdlib>
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 int main() {
@@ -21,6 +23,9 @@ int main() {
     printf("copy %.1f GB/s  latency %.0f ns  ai f32 %.0f  i8 %.0f\n", lp::memCopyGBs(4, 300), lp::memLatencyNs(300), lp::aiFloatRate(4, 300), lp::aiInt8Rate(4, 300));
     lp::StorageResult r{}; CHECK(lp::storageTest("lp-test.bin", 16, 200, r)); printf("storage w %.0f r %.0f MB/s  rr %.0f rw %.0f IOPS direct=%d\n", r.seqWriteMBs, r.seqReadMBs, r.randReadIops, r.randWriteIops, r.direct);
     CHECK(r.seqWriteMBs > 0 && r.randWriteIops > 0); CHECK(access("lp-test.bin", F_OK) != 0);
+    lp::Digests dg; lp::learnDigests(dg); if (getenv("PRINT_KNOWN")) for (int i = 0; i < 4; i++) printf("known 0x%016llxull\n", (unsigned long long)lp::knownDigest(i));
+    auto v = lp::verify(4, 500, dg); printf("verify: %lld checks, %lld errors\n", (long long)v.checks, (long long)v.errors); CHECK(v.checks >= 32); CHECK(v.errors == 0);
+    lp::g_fault = 3; v = lp::verify(4, 200, dg); CHECK(v.errors == 3); CHECK(v.badCore >= 0 && v.badCore < 4);
     // The safety cut-off must stop a long kernel quickly.
     auto t0 = std::chrono::steady_clock::now(); std::thread k([] { std::this_thread::sleep_for(std::chrono::milliseconds(200)); lp::g_cancel = true; });
     CHECK(lp::cpuRate(0, 4, 20000) == -1); k.join(); CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(1));
