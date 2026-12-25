@@ -167,7 +167,7 @@ cd server && npm install && npm test
 npx wrangler d1 create flatline
 ```
 
-Put the database ID it prints in `wrangler.jsonc`, and your signing certificate's SHA-256 in `SIGNERS`:
+In `wrangler.jsonc`, replace the database ID with the one it prints, and `SIGNERS` with your signing certificate's SHA-256:
 
 ```bash
 apksigner verify --print-certs app-release.apk
