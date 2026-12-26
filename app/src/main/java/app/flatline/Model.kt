@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 enum class Mode(val label: String, val blurb: String) {
     DRAIN("Drain to zero", "Runs until the battery dies. Scored on the next boot."),
-    STRESS("Stability loop", "20 loops of every test, then a stability percentage."),
+    STRESS("Stability loop", "Repeat selected tests to measure stability."),
     QUICK("Quick benchmark", "One loop, about 6 minutes, performance score only."),
     RECHARGE("Recharge log", "Records charging speed and heat until the battery is full."),
 }

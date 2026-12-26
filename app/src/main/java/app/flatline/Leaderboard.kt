@@ -33,7 +33,7 @@ object Leaderboard {
 
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)
     /** Everything that is sent, apart from the security chip's certificate. No name, account, serial number or location. */
-    fun payload(run: RunData, s: Summary): JSONObject {
+    fun payload(run: RunData, s: Summary, publicSummary: Boolean = false): JSONObject {
         val h = run.header; val t0 = run.samples.first().el; var next = 0L
         val samples = JSONArray(); run.samples.forEachIndexed { i, x -> val t = x.el - t0
             if (t >= next || i == run.samples.lastIndex) { samples.put(JSONArray().put(t / 1000).put(x.level).put((x.mv * x.ma / 1e6 * 100).toInt() / 100.0).put(x.batC)); next = t + 60_000 } }
@@ -42,6 +42,7 @@ object Leaderboard {
             .put("run", sha((run.id + h.optString("build")).toByteArray()).joinToString("") { "%02x".format(it) }.take(32))
             .put("day", SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(run.wall)))
             .put("model", h.optString("model")).put("storageGb", h.optInt("storageGb")).put("android", h.optString("android")).put("build", h.optString("build"))
+            .apply { if (publicSummary) put("publicSummary",true).put("soc",h.optString("soc").take(100)).put("ramMb",h.optInt("ramMb")) }
             .put("runtimeMin", s.runtimeMin).put("coolingMin", s.coolingMin).put("checks", s.checks).put("errors", s.errors).put("samples", samples).put("measures", m)
     }
 
@@ -72,13 +73,21 @@ object Leaderboard {
 
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
     /** Returns the score the server worked out. */
-    fun submit(run: RunData, s: Summary): Int {
+    fun submit(run: RunData, s: Summary, publicSummary: Boolean = false): Int {
         check(eligible(run, s)) { "Only ranked drain results can be submitted" }
-        val nonce = JSONObject(http("/v1/nonce", JSONObject())).getString("nonce"); val data = payload(run, s).toString().toByteArray()
+        if (publicSummary) check(JSONObject(http("/v1/community?profile=${run.profile.name}")).getInt("version")==SCORE_VERSION) { "Server does not support sharing yet" }
+        val nonce = JSONObject(http("/v1/nonce", JSONObject())).getString("nonce"); val data = payload(run, s, publicSummary).toString().toByteArray()
         val body = withKey(sha(nonce.toByteArray())) { key, chain ->
             JSONObject().put("nonce", nonce).put("payload", b64(data)).put("signature", b64(Signature.getInstance("SHA256withECDSA").run { initSign(key); update(data); sign() })).put("chain", JSONArray(chain.map { b64(it) }))
         }
         return JSONObject(http("/v1/results", body)).getInt("score")
+    }
+
+    fun community(p: Profile): List<JSONObject> {
+        val response = JSONObject(http("/v1/community?profile=${p.name}"))
+        check(response.getInt("version") == SCORE_VERSION)
+        val rows = response.getJSONArray("results")
+        return List(rows.length()) { rows.getJSONObject(it) }
     }
 
     fun models(p: Profile): List<Row> {

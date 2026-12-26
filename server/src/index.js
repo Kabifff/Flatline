@@ -1,3 +1,4 @@
+import { community, resultPage } from "./community.js";
 import { attest } from "./attest.js"; import { unb64, verify, hex } from "./der.js"; import { PROFILES, VERSION, score } from "./score.js"; import roots from "./roots.json" with { type: "json" }; import page from "./page.js";
 class Refused extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
 const json = (o, status = 200, cache = "no-store") => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": cache, "x-content-type-options": "nosniff" } });
@@ -23,6 +24,7 @@ async function submit(req, env) {
     if (!await verify(who.spki, "1.2.840.10045.4.3.2", unb64(b.signature), data)) throw new Error("The result was changed after it was signed");
     d = JSON.parse(new TextDecoder().decode(data)); if (who.model !== null && who.model !== d.model) throw new Error("The phone model does not match"); s = score(d);
   } catch (e) { throw e instanceof Refused ? e : new Refused(e instanceof SyntaxError || e instanceof TypeError || e.name === "InvalidCharacterError" || e.name === "DataError" ? "Malformed request" : e.message); }
+  if (d.publicSummary === true && (typeof d.soc !== "string" || d.soc.length > 100 || !Number.isInteger(d.ramMb) || d.ramMb < 0 || d.ramMb > 1048576)) throw new Refused("Invalid hardware details");
   const day = new Date(now).toISOString().slice(0, 10), q = await env.DB.prepare("INSERT INTO quota VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1 RETURNING n").bind(hex(await sha(new TextEncoder().encode(day + who.issuer))), day).first();
   if (q.n > 20) throw new Refused("Too many submissions today", 429);
   const r = await env.DB.prepare("INSERT INTO results VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING").bind(d.run, d.profile, d.scoreVersion, d.model, who.model !== null ? 1 : 0, d.storageGb, d.android, d.build, d.app, d.day, s.score, s.performance, s.endurance, s.stability, d.runtimeMin, JSON.stringify(d.samples.length > 600 ? { ...d, samples: d.samples.filter((_, i) => i % Math.ceil(d.samples.length / 600) === 0) } : d)).run();
@@ -41,6 +43,16 @@ export default {
       if (at === "POST /v1/nonce") { const nonce = hex(crypto.getRandomValues(new Uint8Array(24))); await env.DB.prepare("INSERT INTO nonces VALUES (?, ?)").bind(nonce, Date.now() + 600_000).run(); return json({ nonce }); }
       if (at === "POST /v1/results") return await submit(req, env);
       if (at === "GET /v1/models") return json({ scoreVersion: VERSION, models: await models(env, u.searchParams.get("profile") ?? "TORTURE") }, 200, "public, max-age=60");
+      if (at === "GET /v1/community" || (req.method === "GET" && u.pathname.startsWith("/result/"))) {
+        const p = u.searchParams.get("profile") ?? "TORTURE";
+        if (!Object.hasOwn(PROFILES, p)) throw new Refused("Invalid profile");
+        if (at === "GET /v1/community") return json({version: VERSION, results: await community(env.DB,p,VERSION)},200,"public, max-age=60");
+        const id = u.pathname.slice(8);
+        if (!/^[0-9a-f]{32}$/.test(id)) throw new Refused("Unknown result",404);
+        const [row] = await community(env.DB,p,VERSION,id);
+        if (!row) throw new Refused("Unknown result",404);
+        return new Response(resultPage({...row,profile:p}), { headers: {"content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'"} });
+      }
       if (at === "GET /") { const p = u.searchParams.get("profile") ?? "TORTURE"; return new Response(page(p, PROFILES, await models(env, p)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } }); }
       return json({ error: "Not found" }, 404);
     } catch (e) { if (e instanceof Refused) return json({ error: e.message }, e.status); console.error(e.stack); return json({ error: "Something went wrong on the server" }, 500); }

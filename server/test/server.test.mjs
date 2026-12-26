@@ -20,4 +20,16 @@ test("ranks by median", async () => {
   await send(run(6, .5)); await send(run(7, 2)); const m = (await (await fetch(at + "/v1/models?profile=TORTURE")).json()).models; assert.equal(m.length, 1); assert.equal(m[0].results, 3); assert.ok(m[0].best > m[0].median); assert.ok(Math.abs(m[0].median - cases[0].score) <= 1);
   assert.equal((await (await fetch(at + "/v1/models?profile=GAMING")).json()).models.length, 0); assert.equal((await fetch(at + "/v1/models?profile=__proto__")).status, 400); const h = await (await fetch(at + "/")).text(); assert.match(h, /Galaxy S26 Ultra · 512 GB/); assert.equal((await fetch(at + "/x")).status, 404);
 });
+test("only explicitly shared summaries have public pages", async () => {
+  const details = Object.assign(run(14), {publicSummary:true,soc:"Example",ramMb:12000});
+  assert.equal((await send(details))[0],201);
+  const list = await (await fetch(at+"/v1/community")).json();
+  assert.equal(list.results.length,1);
+  assert.equal(list.results[0].percentile,100);
+  assert.equal(list.results[0].chip,"Example");
+  assert.ok(!("payload" in list.results[0]));
+  assert.equal((await fetch(at+"/result/"+run(1).run)).status,404);
+  assert.equal((await fetch(at+"/result/"+details.run)).status,200);
+  assert.equal((await fetch(at+"/result/"+details.run+"?profile=VIDEO")).status,404);
+});
 test("limits submissions per day", async () => { let last; for (let i = 20; i < 45; i++) { last = await send(run(i)); if (last[0] === 429) break; } assert.equal(last[0], 429); });

@@ -32,7 +32,6 @@ class RunService : Service() {
         val live = MutableStateFlow<Live?>(null)
         /** Id of the last run that ended while the app was alive, so the UI can open it. */
         val finished = MutableStateFlow<String?>(null)
-        const val STRESS_LOOPS = 20
         const val PAUSE_C = 50.0
         const val RESUME_C = 46.0
         private const val NOTE_ID = 1
@@ -78,7 +77,7 @@ class RunService : Service() {
         try {
             wake.acquire(24 * 3600_000L)
             targetReached = false
-            logged.clear()
+            logged.clear(); gpuLogged = false
             stopping = false; cooling = false; sampling = true; Native.cancel(false)
             store = Store(this); probe = Probe(this)
             val old = intent.getStringExtra("resume")?.let { store.load(it) }
