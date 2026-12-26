@@ -19,26 +19,45 @@ import kotlin.math.sin
 object Gpu {
     enum class Job { IDLE, SCENE, COMPUTE, GAME }
 
-    @Volatile var job = Job.IDLE; private set
+    // The renderer can finish a frame after the service has started the next phase.
+    // Each invocation owns its samples, even for consecutive runs of the same job.
+    internal class Phase(val job: Job, val height: Int) {
+        private val samples = ArrayList<Double>()
+        private var closed = false
+        @Volatile var failure: String? = null
+            private set
+
+        @Synchronized fun record(value: Double) {
+            if (!closed && value.isFinite() && value > 0) samples.add(value)
+        }
+        @Synchronized fun fail(reason: String) {
+            if (!closed) failure = reason
+        }
+        @Synchronized fun finish(): List<Double> {
+            closed = true
+            return if (failure == null) samples.toList() else emptyList()
+        }
+    }
+    @Volatile internal var active: Phase? = null
+        private set
     @Volatile var renderHeight = 1440
     @Volatile var info = ""
     @Volatile var error: String? = null
     @Volatile var computeError: String? = null
     /** Set while a surface exists and the app is on screen. */
     @Volatile var view: GLSurfaceView? = null
-    private val frames = ArrayList<Double>(8192) // seconds per frame, or GFLOPS per dispatch batch
-
     fun start(j: Job): Boolean {
         val v = view ?: return false
-        synchronized(frames) { frames.clear() }
-        job = j; v.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        active = Phase(j, renderHeight)
+        v.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         return true
     }
     fun stop(): List<Double> {
-        job = Job.IDLE; view?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-        return synchronized(frames) { frames.toList() }
+        val phase = active ?: return emptyList()
+        active = null
+        view?.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+        return phase.finish()
     }
-    fun record(x: Double) = synchronized(frames) { frames.add(x) }
 
     /** Frame rate including waiting, for the capped game test. */
     fun paced(times: List<Double>): Double? = times.drop(times.size / 20).takeIf { it.size >= 3 }?.let { minOf(60.0, it.size / it.sum()) }
@@ -68,6 +87,8 @@ private class StressRenderer : GLSurfaceView.Renderer {
 
     override fun onSurfaceCreated(gl: GL10?, c: EGLConfig?) {
         ok = false
+        previous = null
+        fbo = 0; tex = 0; depth = 0
         try {
             Gpu.info = "${glGetString(GL_RENDERER)} · ${glGetString(GL_VERSION)}"
             mesh = program(GL_VERTEX_SHADER to MESH_VS, GL_FRAGMENT_SHADER to MESH_FS)
@@ -91,40 +112,74 @@ private class StressRenderer : GLSurfaceView.Renderer {
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { sw = w; sh = h }
 
     override fun onDrawFrame(gl: GL10?) {
-        val job = Gpu.job
-        if (job == Gpu.Job.IDLE || !(if (job == Gpu.Job.COMPUTE) computeOk else ok)) { glBindFramebuffer(GL_FRAMEBUFFER, 0); glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT); return }
-        if (job == Gpu.Job.GAME) { game(); return }
-        lastGame = 0; val t0 = System.nanoTime()
-        // Work in 40 ms batches, then show one frame, so waiting for vsync stays a small share of the time.
+        val phase = Gpu.active
+        if (phase == null || phase.failure != null || !(if (phase.job == Gpu.Job.COMPUTE) computeOk else ok)) {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0)
+            glClearColor(0f, 0f, 0f, 1f)
+            glClear(GL_COLOR_BUFFER_BIT)
+            return
+        }
+        val job = phase.job
+        if (previous !== phase) {
+            previous = phase
+            frame = 0
+            lastGame = 0
+            if (job == Gpu.Job.COMPUTE) {
+                // The shader reads its previous output. Define the first input on every run.
+                glBindBuffer(GL_SHADER_STORAGE_BUFFER, ssbo)
+                glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, COMP_ITEMS * 16, ByteBuffer.allocateDirect(COMP_ITEMS * 16))
+            }
+        }
+        if (job == Gpu.Job.GAME) { game(phase); return }
+        val t0 = System.nanoTime()
         do {
             val a = System.nanoTime()
-            if (job == Gpu.Job.SCENE) scene() else compute()
-            fence()
+            if (job == Gpu.Job.SCENE) scene(phase.height) else compute()
+            if (!fence(phase)) return
             val s = (System.nanoTime() - a) / 1e9
-            Gpu.record(if (job == Gpu.Job.SCENE) s else COMP_FLOP / s / 1e9)
-        } while (System.nanoTime() - t0 < 40_000_000L && Gpu.job == job)
-        present()
-        val err = glGetError(); if (err != 0 && Gpu.error == null) Gpu.error = "GL error 0x${err.toString(16)}"
+            phase.record(if (job == Gpu.Job.SCENE) s else COMP_FLOP / s / 1e9)
+        } while (System.nanoTime() - t0 < 40_000_000L && Gpu.active === phase)
+        present(job)
+        checkGl(phase)
     }
 
     private var lastGame = 0L
+    private var previous: Gpu.Phase? = null
     /** One frame every 1/60 s, like a game with a frame cap. */
-    private fun game() {
+    private fun game(phase: Gpu.Phase) {
         // Aim slightly early and let vsync do the final alignment.
         if (lastGame != 0L) { val wait = lastGame + 15_500_000L - System.nanoTime(); if (wait > 1_000_000L) Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt()) }
-        val start = System.nanoTime(); scene(); fence(); present()
-        if (lastGame != 0L) Gpu.record((start - lastGame) / 1e9)
+        val start = System.nanoTime()
+        scene(phase.height)
+        if (!fence(phase)) return
+        present(phase.job)
+        if (!checkGl(phase)) return
+        if (lastGame != 0L) phase.record((start - lastGame) / 1e9)
         lastGame = start
-        val err = glGetError(); if (err != 0 && Gpu.error == null) Gpu.error = "GL error 0x${err.toString(16)}"
     }
 
-    private fun fence() {
-        val s = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
-        glClientWaitSync(s, GL_SYNC_FLUSH_COMMANDS_BIT, 5_000_000_000L); glDeleteSync(s)
+    private fun checkGl(phase: Gpu.Phase): Boolean {
+        val error = glGetError()
+        if (error == GL_NO_ERROR) return true
+        phase.fail("GL error 0x${error.toString(16)}")
+        return false
     }
 
-    private fun scene() {
-        val h = Gpu.renderHeight; val w = h * 16 / 9; if (fboH != h) buildTarget(w, h)
+    private fun fence(phase: Gpu.Phase): Boolean {
+        val sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+        val status = if (sync == 0L) GL_WAIT_FAILED else try {
+            glClientWaitSync(sync, GL_SYNC_FLUSH_COMMANDS_BIT, 5_000_000_000L)
+        } finally {
+            glDeleteSync(sync)
+        }
+        if (!checkGl(phase)) return false
+        if (status == GL_ALREADY_SIGNALED || status == GL_CONDITION_SATISFIED) return true
+        phase.fail(if (status == GL_TIMEOUT_EXPIRED) "GPU timeout" else "GPU wait failed")
+        return false
+    }
+
+    private fun scene(h: Int) {
+        val w = h * 16 / 9; if (fboH != h) buildTarget(w, h)
         val t = (frame++ % 3600) / 60f
         glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, w, h)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
@@ -146,9 +201,9 @@ private class StressRenderer : GLSurfaceView.Renderer {
         glDispatchCompute(COMP_ITEMS / 128, 1, 1); glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)
     }
 
-    private fun present() {
+    private fun present(job: Gpu.Job) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, sw, sh); glDisable(GL_DEPTH_TEST); glClear(GL_COLOR_BUFFER_BIT)
-        if (Gpu.job !in setOf(Gpu.Job.SCENE, Gpu.Job.GAME) || tex == 0) return
+        if ((job != Gpu.Job.SCENE && job != Gpu.Job.GAME) || tex == 0) return
         glUseProgram(post); glBindVertexArray(emptyVao); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex)
         glUniform1f(glGetUniformLocation(post, "aspect"), sw.toFloat() / sh * 9f / 16f)
         glDrawArrays(GL_TRIANGLES, 0, 3)

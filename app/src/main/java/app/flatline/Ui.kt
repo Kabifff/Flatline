@@ -241,7 +241,7 @@ private fun checks(act: MainActivity): List<Ready> {
             Pair2("Performance", s.performance?.let { "%,d".format(it) } ?: "–")
             if (r.mode == Mode.DRAIN) Pair2("Endurance", s.endurance?.let { "%,d".format(it) } ?: "–")
             Pair2("Stability", s.stability?.let { "%.0f%%".format(it * 100) } ?: "Needs 3 loops")
-            if (!base.measured) Note("Scores use estimated reference values, because no S26 Ultra has been measured yet. Compare runs with each other, not with 1,000.")
+            if (!base.measured) Note("The built-in references are estimates. Compare runs made with the same settings and scoring version.")
             else Note("1,000 = ${base.name}")
         }
         Panel {
@@ -269,6 +269,25 @@ private fun checks(act: MainActivity): List<Ready> {
             if (thin.any { it.mhz > 0 }) Chart("Fastest CPU core", "MHz", thin.map { mins(it.el) to it.mhz.toDouble() }, 0.0)
         }
         Heading("Scores by part"); Panel { s.groups.forEach { (g, v) -> Pair2(g, "%,d".format(v)) } }
+        val gpuMetrics = r.config.expected.filter { it.group == "GPU" }
+        if (gpuMetrics.isNotEmpty()) {
+            var showGpu by remember { mutableStateOf(false) }
+            TextButton({ showGpu = !showGpu }) { Text(if (showGpu) "Hide GPU details" else "How was the GPU scored?") }
+            if (showGpu) Panel {
+                val h = r.config.renderHeight
+                Note("Off-screen 3D scenes: ${h * 16 / 9} × $h. The GPU score combines results relative to ${if (base.measured) "your saved" else "estimated"} references using a weighted geometric mean. A score of 1,000 matches the reference.")
+                val weight = gpuMetrics.filter { it in s.means }.sumOf { it.weight }
+                for (m in gpuMetrics) {
+                    val value = s.means[m]
+                    val reference = base.values.getValue(m)
+                    Text(m.label, color = Ink)
+                    if (value == null) Note("Missing · excluded from score")
+                    else Note("${num(value)} / ${num(reference)} ${m.unit} · %.1f%% weight".format(100 * m.weight / weight))
+                }
+                if (Metric.VK_RAYS in s.means) Note("Ray tracing is reported separately and has no weight.")
+                r.events.filter { it.kind == "gpu_error" }.map { it.detail }.distinct().forEach { Note(it) }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Heading("Averages") }; if (others.isNotEmpty()) TextButton({ pick = true }) { Text(if (cmp == null) "Compare" else "Change") } }
         cmp?.let { Note("Compared with ${device(it.first)}, ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it.first.wall))}. Positive is better.") }
         Panel { Metric.entries.forEach { m -> s.means[m]?.let { v ->

@@ -252,7 +252,9 @@ class RunService : Service() {
         val v = Gpu.view ?: return null
         if (!Gpu.start(job)) return null
         val end = now() + ms; while (now() < end && !halted() && Gpu.view === v) Thread.sleep(50)
-        val f = Gpu.stop(); (if (job == Gpu.Job.COMPUTE) Gpu.computeError else Gpu.error)?.let { event("gpu_error", it); return null }
+        val phase = Gpu.active
+        val f = Gpu.stop()
+        (phase?.failure ?: if (job == Gpu.Job.COMPUTE) Gpu.computeError else Gpu.error)?.let { event("gpu_error", it); return null }
         // The GPU's name is only known once drawing has started, which is after the log header is written.
         if (!gpuLogged && Gpu.info.isNotEmpty()) { gpuLogged = true; event("gpu", Gpu.info) }
         return if (halted() || Gpu.view !== v) null else f
