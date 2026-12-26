@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    val openUpdates = mutableStateOf(false)
     val openRun = mutableStateOf<String?>(null)
     var surface: StressSurface? = null
         set(v) { field = v; if (resumed || v == null) Gpu.view = v }
@@ -36,6 +37,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handle(intent) }
 
     private fun handle(i: Intent) {
+        if (i.action == Updates.OPEN) openUpdates.value = true
         i.getStringExtra("open")?.let { openRun.value = it }
         if (i.action == "app.flatline.RUN" && Store(this).prefs.getBoolean("automation", false)) {
             val mode = Mode.entries.find { it.name.equals(i.getStringExtra("mode"), true) } ?: Mode.QUICK

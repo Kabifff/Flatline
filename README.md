@@ -36,6 +36,18 @@
 The first target is the **Galaxy S26 Ultra 512 GB** (SM-S948x). The S22 to S26 phones are recognised by name, and other
 arm64 phones on Android 11 or later can run it too.
 
+### App updates
+
+Open **Settings → App updates → Check for updates** to look for a newer stable GitHub release.
+Choose **Download and install** to update in place. If Android asks for permission to install apps
+from Flatline, grant it, return to Flatline and tap **Install update**.
+
+**Automatic updates** are off by default. Turn them on for roughly daily checks and automatic downloads
+on unmetered networks when the battery isn't low. Android controls timing. Allow notifications to get an
+alert when a download is ready. You still confirm installation. Turn the switch off to cancel future checks.
+Checks contact GitHub without sending scores. Flatline verifies the APK checksum, package, version and
+signing certificate before handing it to Android. Builds signed with a different key cannot use these APKs.
+
 ## 🔋 Running a drain test
 
 1. Charge to 100%, unplug, turn on airplane mode, and turn off Power saving.

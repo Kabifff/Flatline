@@ -47,7 +47,7 @@ private val Bg = Color(0xFF101010); private val Card = Color(0xFF191919); privat
 private val Ink = Color(0xFFF4F3EF); private val Dim = Color(0xFFA9A8A2)
 private val Amber = Color(0xFFFBB315); private val Series = Color(0xFF3987E5); private val Good = Color(0xFF0AAC23)
 
-private sealed interface Screen { data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen; data object History : Screen; data object Board : Screen }
+private sealed interface Screen { data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen; data object History : Screen; data object Board : Screen; data object Update : Screen }
 
 private fun hm(min: Double) = min.roundToInt().let { "${it / 60}h ${"%02d".format(it % 60)}m" }
 private fun num(v: Double) = if (v == 0.0) "0" else if (v >= 100) "%,.0f".format(v) else if (v >= 10) "%.1f".format(v) else "%.2f".format(v)
@@ -59,6 +59,9 @@ private fun device(r: RunData) = r.header.optString("device")
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     LaunchedEffect(finished) { finished?.let { screen = Screen.Result(it); RunService.finished.value = null } }
     LaunchedEffect(act.openRun.value) { act.openRun.value?.let { screen = Screen.Result(it); act.openRun.value = null } }
+    LaunchedEffect(act.openUpdates.value) {
+        if (act.openUpdates.value) { screen = Screen.Update; act.openUpdates.value = false }
+    }
     LaunchedEffect(live?.id) { act.holdScreen(live?.takeIf { it.mode != Mode.RECHARGE }?.config) }
     MaterialTheme(darkColorScheme(primary = Amber, onPrimary = Color.Black, background = Bg, surface = Bg, onSurface = Ink, surfaceContainerHigh = Card, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF4A3608), onSecondaryContainer = Ink, onSurfaceVariant = Dim)) {
         Surface(Modifier.fillMaxSize(), color = Bg) {
@@ -66,7 +69,8 @@ private fun device(r: RunData) = r.header.optString("device")
             if (l?.mode == Mode.RECHARGE) RechargeScreen(l) else if (l != null) RunScreen(act, l) else when (val s = screen) {
                 Screen.Home -> Home(act, store) { screen = it }
                 is Screen.Result -> ResultScreen(act, store, s.id) { screen = Screen.Home }
-                Screen.Custom -> CustomScreen(store) { screen = Screen.Home }
+                Screen.Custom -> CustomScreen(store, { screen = Screen.Update }) { screen = Screen.Home }
+                Screen.Update -> UpdateScreen(store) { screen = Screen.Custom }
                 Screen.Phone -> PhoneScreen { screen = Screen.Home }
                 Screen.Display -> DisplayTest { screen = Screen.Home }
                 Screen.History -> HistoryScreen(act, store) { screen = Screen.Home }
@@ -90,6 +94,63 @@ private fun device(r: RunData) = r.header.optString("device")
 @Composable private fun Note(t: String) = Text(t, color = Dim, fontSize = 14.sp, lineHeight = 20.sp)
 @Composable private fun Pair2(k: String, v: String) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
     Text(k, color = Dim, fontSize = 14.sp, modifier = Modifier.weight(1f)); Text(v, color = Ink, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
+}
+
+@Composable private fun UpdateScreen(store: Store, back: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var auto by remember { mutableStateOf(Updates.enabled(ctx)) }
+    var release by remember { mutableStateOf(Updates.cached(ctx)) }
+    var checked by remember { mutableLongStateOf(store.prefs.getLong("updateChecked", 0)) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    fun launchUpdate(progress: String, action: suspend () -> Unit) {
+        busy = true
+        message = progress
+        scope.launch {
+            try { action() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { message = "Update failed. ${e.message ?: "Try again later."}" }
+            finally { busy = false }
+        }
+    }
+    Page("App updates", back) {
+        Panel {
+            Pair2("Installed", BuildConfig.VERSION_NAME)
+            if (checked > 0) Note("Last checked ${DateFormat.getDateTimeInstance().format(Date(checked))}")
+            Button(enabled = !busy, onClick = {
+                launchUpdate("Checking GitHub…") {
+                    release = withContext(Dispatchers.IO) { Updates.checkLatest(ctx) }
+                    checked = store.prefs.getLong("updateChecked", 0)
+                    message = if (release == null) "Flatline is up to date." else ""
+                }
+            }) { Text("Check for updates") }
+            release?.let { update ->
+                Text("Flatline ${update.version} available", color = Amber)
+                Button(enabled = !busy, onClick = {
+                    launchUpdate("Preparing and verifying the update…") {
+                        val file = withContext(Dispatchers.IO) { Updates.prepare(ctx, update) }
+                        message = if (ctx.packageManager.canRequestPackageInstalls()) "Confirm installation in Android."
+                            else "Allow installations from Flatline, then return and tap Install again."
+                        Updates.install(ctx, file)
+                    }
+                }) { Text(if (Updates.ready(ctx, update)) "Install update" else "Download and install") }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (message.isNotEmpty()) Note(message)
+        }
+        Panel {
+            Toggle("Automatic updates", auto) { on ->
+                if (Updates.configure(ctx, on)) auto = on
+                else message = "Android could not schedule updates. Please try again."
+            }
+            Note("Check GitHub about once a day and download verified stable updates on unmetered networks. Android asks before installing. Updates pause during benchmarks.")
+            if (auto && !ctx.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
+                TextButton({ ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }) { Text("Enable update notifications") }
+            }
+        }
+    }
 }
 
 // ---------- home ----------
@@ -411,10 +472,11 @@ private fun checks(act: MainActivity): List<Ready> {
 }
 
 // ---------- settings, info, display ----------
-@Composable private fun CustomScreen(store: Store, back: () -> Unit) {
+@Composable private fun CustomScreen(store: Store, updates: () -> Unit, back: () -> Unit) {
     var c by remember { mutableStateOf(store.config) }; var auto by remember { mutableStateOf(store.prefs.getBoolean("automation", false)) }
     fun set(n: Config) { c = n; store.config = n }
     Page("Settings", back) {
+        OutlinedButton(updates, Modifier.fillMaxWidth()) { Text("App updates") }
         Note(if (c.isStandard) "Standard settings. Results are ranked." else "Custom settings. Results are saved but unranked.")
         Note("These apply to the torture profile, the stability loop and the quick benchmark. Other profiles always use their own settings.")
         Choice("Seconds per test", listOf(5, 10, 20, 40, 60), c.phaseSec) { set(c.copy(phaseSec = it)) }
