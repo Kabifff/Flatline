@@ -65,6 +65,7 @@ private fun available(ctx: Context) = android.app.ActivityManager.MemoryInfo().a
     val ctx=LocalContext.current
     val mem=remember(l.sample.el) { available(ctx) }
     Note("CPU ${l.sample.mhz.takeIf { it>0 } ?: "—"} MHz · $mem MB free")
+    Gpu.active?.lastFps?.takeIf {it>0}?.let { Note("GPU · %.1f fps".format(it)) }
     val cfg=l.config
     val seconds=(now-l.startedEl)/1000
     val total=when(l.mode) {
@@ -84,7 +85,7 @@ private fun available(ctx: Context) = android.app.ActivityManager.MemoryInfo().a
         remember(run,base) { Diagnostics.health(run,s,base) }.forEach {Note(it)}
         Note("Firmware · ${run.header.optString("build")}")
         run.events.filter { it.kind in setOf("gpu","vulkan","shader_ms") }.forEach {
-            Note(if(it.kind=="shader_ms") "GL setup including shader compilation · ${it.detail} ms" else it.detail)
+            Note(if(it.kind=="shader_ms") "GL shader compile and link · ${it.detail} ms" else it.detail)
         }
         if(Phase.RAYS in run.config.phases && Metric.VK_RAYS !in s.means) Note("Ray tracing unavailable or interrupted.")
     }
@@ -101,6 +102,7 @@ private fun available(ctx: Context) = android.app.ActivityManager.MemoryInfo().a
             Pair2("Average","%.1f fps".format(f.optDouble("fps")))
             Pair2("1% low","%.1f fps".format(f.optDouble("low")))
             Pair2("0.1% low",if(f.has("tail")) "%.1f fps".format(f.optDouble("tail")) else "Needs 1,000 frames")
+            if (f.optDouble("warmPeak",0.0)>0) Pair2("Warm-up peak","%.1f ms".format(f.getDouble("warmPeak")))
             Pair2("Hitches","${f.optInt("stalls")} of ${f.optInt("count")}")
             Note("Hitches exceed both 50 ms and twice the median frame time. The chart retains the slowest frame per bucket.")
         }

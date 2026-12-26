@@ -7,9 +7,9 @@ import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 object Diagnostics {
-    data class Frames(val fps: Double, val low: Double, val tail: Double?, val stalls: Int, val count: Int, val trace: List<Double>) {
+    data class Frames(val fps: Double, val low: Double, val tail: Double?, val stalls: Int, val count: Int, val warmPeak: Double, val trace: List<Double>) {
         fun encode(name: String) = JSONObject().put("name", name).put("fps", fps).put("low", low)
-            .put("tail", tail).put("stalls", stalls).put("count", count).put("trace", JSONArray(trace)).toString()
+            .put("tail", tail).put("stalls", stalls).put("count", count).put("warmPeak",warmPeak).put("trace", JSONArray(trace)).toString()
     }
     fun frames(seconds: List<Double>): Frames? {
         val t = seconds.drop(seconds.size / 10)
@@ -20,7 +20,7 @@ object Diagnostics {
         // Peak per bucket keeps individual hitches visible on long runs.
         val trace = t.chunked(ceil(t.size / 120.0).toInt()).map { (it.max() * 10000).roundToInt() / 10.0 }
         return Frames(1 / t.average(), low(100), if (t.size >= 1000) low(1000) else null,
-            t.count { it > threshold }, t.size, trace)
+            t.count { it > threshold }, t.size, (seconds.take(seconds.size/10).maxOrNull() ?: 0.0)*1000, trace)
     }
 
     fun median(xs: List<Double>): Double {

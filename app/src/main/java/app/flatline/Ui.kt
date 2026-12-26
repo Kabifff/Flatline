@@ -210,7 +210,7 @@ private fun checks(act: MainActivity): List<Ready> {
             }
         }
         if (mode == Mode.DRAIN) Panel {
-            Text("Drain by", color = Ink, fontWeight = FontWeight.SemiBold)
+            Text(tr("Drain by","Carga de trabajo"), color = Ink, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Profile.entries.forEach { p -> FilterChip(p == profile, { profile = p }, { Text(p.label) }) } }
             Note(profile.blurb + ".")
             Choice(tr("Stop at battery % · 0 runs to shutdown","Fin de descarga (%)"), listOf(0,10,20,30,50,80), target) { target = it }
@@ -232,8 +232,8 @@ private fun checks(act: MainActivity): List<Ready> {
         Button({ if (mode == Mode.DRAIN) confirm = true else act.begin(mode, config) }, Modifier.fillMaxWidth().heightIn(min=54.dp),
             enabled = mode != Mode.DRAIN || target == 0 || target < Probe(act).sample(0,true,false).level) { Text(if (spanish) "Iniciar prueba" else if (mode == Mode.DRAIN) "Start drain test" else "Start ${mode.label.lowercase()}", fontSize = 16.sp) }
         if (act.cameraRefused.value) Note("The camera profile needs camera access. You can allow it in the phone's settings for Flatline.")
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.History) }) { Text(tr("History","Historial")) }; TextButton({ go(Screen.Board) }) { Text(tr("Leaderboard","Clasificación")) }; TextButton({ go(Screen.Custom) }) { Text(tr("Settings","Ajustes")) } }
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.Phone) }) { Text(tr("Phone info","Dispositivo")) }; TextButton({ go(Screen.Display) }) { Text(tr("Display test","Pantalla")) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.History) }) { Text(tr("History","Historial")) }; TextButton({ go(Screen.Board) }) { Text(tr("Leaderboard","Clasificación")) }; TextButton({ go(Screen.Phone) }) { Text(tr("Phone info","Dispositivo")) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.Update) }) { Text(tr("App updates","Actualizaciones")) }; TextButton({ go(Screen.Display) }) { Text(tr("Display test","Pantalla")) } }
         Heading(tr("Results","Resultados"))
         if (list?.isEmpty() == true) Note("No results yet.")
         list?.filter { it.first.id != broken?.id }?.forEach { (r, s) ->
@@ -264,7 +264,7 @@ private fun checks(act: MainActivity): List<Ready> {
         }
         Column(Modifier.safeDrawingPadding().padding(start = (12 + dx).dp, top = (12 + dy).dp).clip(RoundedCornerShape(14.dp)).background(Color(0xCC101010)).padding(16.dp).width(250.dp), Arrangement.spacedBy(6.dp)) {
             val s = l.sample; val min = (now - l.startedEl) / 60000.0
-            Text("${s.level}%", color = Ink, fontSize = 56.sp, fontWeight = FontWeight.Bold, lineHeight = 58.sp)
+            Text("${s.level}%", color = laser, fontSize = 49.sp, fontWeight = FontWeight.Bold, lineHeight = 52.sp)
             Text(if (s.cooling) "Paused to cool down" else l.phase?.label ?: "Starting", color = Amber, fontSize = 15.sp)
             Pair2("Running for", hm(min)); Pair2("Loop", if (l.mode == Mode.STRESS) "${l.loop} of ${l.config.repeats}" else "${l.loop}")
             Pair2("Battery", "${s.batC} °C"); Pair2("Power", if (s.ma > 0) "%.1f W".format(s.mv * s.ma / 1e6) else "Not reported")

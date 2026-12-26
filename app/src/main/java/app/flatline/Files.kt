@@ -44,7 +44,8 @@ internal object Files {
         r.events.filter {it.kind!="frames"}.forEach { add("${it.el} ms   ${it.kind}   ${it.detail}") }
     }
     fun pdf(lines:List<String>,out:OutputStream) {
-        PdfDocument().use { doc ->
+        val doc = PdfDocument()
+        try {
             val p=Paint(Paint.ANTI_ALIAS_FLAG).apply {textSize=11f}
             val rows=lines.flatMap { it.chunked(70) }
             rows.chunked(44).forEachIndexed { i,part ->
@@ -58,7 +59,7 @@ internal object Files {
                 doc.finishPage(page)
             }
             doc.writeTo(out)
-        }
+        } finally { doc.close() }
     }
     fun html(lines:List<String>) = "<!doctype html><meta charset=utf-8><title>Flatline</title><style>body{background:#090a1b;color:#f7f5ff;font:16px system-ui;max-width:54em;margin:auto;padding:2em;overflow-wrap:anywhere}p:first-child{color:#58f6ec;font-size:2em}p:nth-child(4){color:#ff639f}</style>"+
         lines.joinToString(""){"<p>"+android.text.TextUtils.htmlEncode(it)+"</p>"}

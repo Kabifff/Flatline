@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(i: Intent) {
         if (i.action == Updates.OPEN) openUpdates.value = true
-        i.getStringExtra("open")?.let { openRun.value = it }
+        i.getStringExtra("open")?.takeIf { it.matches(Regex("run-[0-9]{1,16}")) }?.let { openRun.value = it }
         if (i.action == "app.flatline.RUN" && Store(this).prefs.getBoolean("automation", false)) {
             val mode = Mode.entries.find { it.name.equals(i.getStringExtra("mode"), true) } ?: Mode.QUICK
             val d = Config.standard(Profile.entries.find { it.name.equals(i.getStringExtra("profile"), true) } ?: Profile.TORTURE)

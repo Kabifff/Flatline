@@ -92,8 +92,12 @@ class RunService : Service() {
             val firstLoop = (old?.measures?.maxOfOrNull { it.loop } ?: 0) + 1
             live.value = Live(id, mode, cfg, takeSample(), null, firstLoop, old?.samples?.firstOrNull()?.el ?: now(), emptyList())
             sampler = Thread({ sampleLoop() }, "sampler").apply { start() }
+            if (mode == Mode.DRAIN && cfg.stopAt > 0 && live.value!!.sample.level <= cfg.stopAt) {
+                targetReached = true
+                stop()
+            }
             if (mode == Mode.RECHARGE) recharge()
-            else if (Phase.VERIFY in cfg.phases) Native.learn()
+            else if (!stopping && Phase.VERIFY in cfg.phases) Native.learn()
             val loops = when (mode) { Mode.DRAIN -> Int.MAX_VALUE; Mode.STRESS -> cfg.repeats; Mode.QUICK -> 1; Mode.RECHARGE -> 0 }
             var loop = firstLoop
             while (loop <= loops && !stopping) { runLoop(loop, cfg); loop++ }

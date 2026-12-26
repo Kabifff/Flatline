@@ -23,12 +23,25 @@ object Gpu {
     // Each invocation owns its samples, even for consecutive runs of the same job.
     internal class Phase(val job: Job, val height: Int, val width: Int = height * 16 / 9, val neon: Boolean = false) {
         private val samples = ArrayList<Double>()
+        private var window = 0.0
+        private var count = 0
+        @Volatile var lastFps = 0.0
+            private set
         private var closed = false
         @Volatile var failure: String? = null
             private set
 
         @Synchronized fun record(value: Double) {
-            if (!closed && value.isFinite() && value > 0) samples.add(value)
+            if (closed || !value.isFinite() || value <= 0) return
+            samples.add(value)
+            if (job == Job.COMPUTE) return
+            window += value
+            count++
+            if (window >= .5) {
+                lastFps = count / window
+                window = 0.0
+                count = 0
+            }
         }
         @Synchronized fun fail(reason: String) {
             if (!closed) failure = reason
@@ -87,7 +100,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
     private var sw = 1; private var sh = 1; private var frame = 0; private var ok = false; private var computeOk = false
 
     override fun onSurfaceCreated(gl: GL10?, c: EGLConfig?) {
-        val started = System.nanoTime()
+        Gpu.compileMs = 0
         skyline = 0
         ok = false
         previous = null
@@ -109,7 +122,6 @@ private class StressRenderer : GLSurfaceView.Renderer {
             glBufferData(GL_SHADER_STORAGE_BUFFER, COMP_ITEMS * 16, null, GL_DYNAMIC_COPY)
             computeOk = true; Gpu.computeError = null
         } catch (e: RuntimeException) { Gpu.computeError = e.message; Log.w("Flatline", "GPU compute is not available", e) }
-        Gpu.compileMs = (System.nanoTime() - started) / 1_000_000
         repeat(8) { glGetError() } // errors from the failed probe must not be blamed on the 3D test
     }
 
@@ -259,12 +271,14 @@ private class StressRenderer : GLSurfaceView.Renderer {
     private fun gen(f: (IntArray) -> Unit) = IntArray(1).also(f)[0]
 
     private fun program(vararg stages: Pair<Int, String>): Int {
+        val began = System.nanoTime()
         val p = glCreateProgram(); val st = IntArray(1)
         for ((type, src) in stages) {
             val s = glCreateShader(type); glShaderSource(s, src); glCompileShader(s); glGetShaderiv(s, GL_COMPILE_STATUS, st, 0)
             check(st[0] != 0) { "Shader failed: ${glGetShaderInfoLog(s)}" }; glAttachShader(p, s); glDeleteShader(s)
         }
         glLinkProgram(p); glGetProgramiv(p, GL_LINK_STATUS, st, 0); check(st[0] != 0) { "Link failed: ${glGetProgramInfoLog(p)}" }
+        Gpu.compileMs += (System.nanoTime() - began) / 1_000_000
         return p
     }
 
