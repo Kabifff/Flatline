@@ -42,7 +42,7 @@ internal object Updates {
             val job = JobInfo.Builder(ID, ComponentName(ctx, UpdateJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
                 .setRequiresBatteryNotLow(true).setPersisted(true).setPeriodic(86_400_000L).build()
-            if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) return false
+            if (runCatching { scheduler.schedule(job) }.getOrNull() != JobScheduler.RESULT_SUCCESS) return false
         }
         prefs.edit().putBoolean(AUTO, on).apply()
         if (!on) {
@@ -84,9 +84,16 @@ internal object Updates {
     suspend fun checkLatest(ctx: Context): UpdateRelease? = lock.withLock {
         val data = java.io.ByteArrayOutputStream()
         fetch(API, 1048576, data)
+        guard()
         val json = data.toString("UTF-8")
         val release = UpdateRelease.parse(json, BuildConfig.VERSION_NAME)
-        Store(ctx).prefs.edit().putString("latestRelease", if (release == null) null else json)
+        // Store only the fields needed to revalidate a cached APK.
+        val metadata = release?.let {
+            org.json.JSONObject().put("tag_name", "v${it.version}").put("draft", false).put("prerelease", false)
+                .put("assets", org.json.JSONArray().put(org.json.JSONObject().put("name", "Flatline.apk")
+                    .put("size", it.bytes).put("digest", "sha256:${it.sha256}"))).toString()
+        }
+        Store(ctx).prefs.edit().putString("latestRelease", metadata)
             .putLong("updateChecked", System.currentTimeMillis()).apply()
         release
     }
@@ -161,7 +168,9 @@ class UpdateJob : JobService() {
                 }
                 if (release != null) Updates.notifyReady(applicationContext, release.version)
             } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { retry = true }
+            catch (_: java.io.IOException) { retry = true }
+            catch (_: IllegalStateException) { retry = true }
+            catch (_: Exception) { /* Invalid release: leave it for the next daily check. */ }
             jobFinished(params, retry)
         }
         return true
