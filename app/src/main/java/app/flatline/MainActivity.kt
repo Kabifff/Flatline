@@ -29,7 +29,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(); handle(intent)
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.BLACK)
+        )
+        handle(intent)
         // Ask before a test, not during one: the dialog would cover the GPU tests.
         if (savedInstanceState == null && autoRun == null) requestNotifications()
         val prefs = Store(this).prefs

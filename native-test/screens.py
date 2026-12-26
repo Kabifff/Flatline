@@ -32,6 +32,7 @@ assert adb("shell", "getprop", "ro.kernel.qemu").strip() == b"1"
 adb("shell", "am", "start", "-W", "-n", "app.flatline/.MainActivity")
 capture("Lab", "home", True)
 capture("Performance lab", "lab")
+assert 'text="0 MHz"' not in (out / "lab.xml").read_text()
 adb("shell", "input", "keyevent", "4")
 capture("Settings", "returned", True)
 capture("AMOLED", "settings", True)

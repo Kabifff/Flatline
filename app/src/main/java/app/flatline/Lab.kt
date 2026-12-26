@@ -74,7 +74,10 @@ private fun available(ctx: Context) = android.app.ActivityManager.MemoryInfo().a
         else -> 0
     }
     if(total>0) {
-        LinearProgressIndicator(progress={ (seconds.toFloat()/total).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth())
+        val progress by androidx.compose.animation.core.animateFloatAsState(
+            targetValue=(seconds.toFloat()/total).coerceIn(0f,1f),
+            animationSpec=androidx.compose.animation.core.tween(420), label="Run progress")
+        LinearProgressIndicator(progress={ progress },modifier=Modifier.fillMaxWidth())
         Note(if(total>seconds) "About ${(total-seconds+59)/60} min remaining" else "Finishing measured work")
     } else Note("Target · ${cfg.stopAt}%")
 }
@@ -143,7 +146,7 @@ private fun gpuClock(root:Boolean):String {
     }
     Page(tr("Performance lab","Laboratorio"),back) {
         Panel {
-            Pair2("Fastest core","${sample.mhz} MHz")
+            Pair2("Fastest core", if(sample.mhz>0) "${sample.mhz} MHz" else "Unavailable")
             Pair2("GPU clock",gpu)
             Pair2("Available memory","${available(act)} MB")
             Pair2("Battery","${sample.level}% · ${sample.batC} °C")
