@@ -263,7 +263,6 @@ class RunService : Service() {
         if (!halted()) journal.write(JSONObject().put("t", "c").put("el", now()).put("loop", live.value?.loop ?: 0).put("n", r[0]).put("bad", r[1]).put("core", r[2]).put("gn", n).put("gbad", bad))
     }
 
-    /** Null when the app is not on screen, since Android only lets a visible app draw. */
     private fun frameReport(name: String, times: List<Double>) {
         Diagnostics.frames(times)?.let { event("frames", it.encode(name)) }
     }

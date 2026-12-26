@@ -20,6 +20,21 @@
 |:---:|:---:|:---:|:---:|
 | Loops CPU, GPU, memory, storage, video, web and AI tests until the phone switches off | Logs to storage every 5 seconds with checksums, then picks up after the restart | Combines performance, endurance and stability | GPLv3, with no feature behind a payment |
 
+## 🌇 Neon edition · 0.4.0 preview
+
+The preview includes the 0.3 updater. The public download below tracks the latest published release.
+
+| Open | What to try |
+|---|---|
+| **Lab** | Live clocks and RAM, delayed Quick, standby loss, battery outlook, matched runs and local backups |
+| **Settings** | Neon, AMOLED or system colors, Spanish navigation, custom presets and repeat counts |
+| **Drain** | Choose a percentage to stop early. Zero still runs to shutdown. Partial runs are unranked. |
+| **Settings → Presets** | Try Night Drive, Gaming, Vulkan or ray tracing. Choose Quick or Stability on the home screen. |
+| **Result** | Frame pacing, diagnostics, performance per watt, test log and PDF/HTML reports |
+| **Leaderboard** | Find a phone by model. On an updated server, opt into public summaries and compare four results. |
+
+Read the [measurement guide](docs/methodology.md) before comparing devices.
+
 ## 📲 Download
 
 | | |
@@ -143,7 +158,7 @@ No feature is behind a payment.
 
 > [!CAUTION]
 > The test pauses if the battery reaches 50 °C or Android reports a critical heat state, and continues below 46 °C.
-> The app uses the internet only for the leaderboard, and the camera only for the camera profile.
+> The app contacts the leaderboard and GitHub for updates. The camera is used only for the camera profile.
 > Storage tests write about 80 MB per loop plus a small database, so a whole drain writes a few GB.
 > Full drains wear a battery slightly; don't run them daily.
 
@@ -163,6 +178,23 @@ adb pull /sdcard/Android/data/app.flatline/files/results
 ```
 
 Use wireless debugging for drains: a USB cable charges the phone.
+
+Additional options include integer extras `pauseAt` (38–50 °C), `stopAt` (0–99%),
+`repeats` (2–100), `width` (native landscape width), and boolean `neon` for Night Drive.
+
+For **Tasker**, enable automation in Flatline and use **Send Intent** with action
+`app.flatline.RUN`, package `app.flatline`, class `app.flatline.MainActivity`, target Activity,
+and extra `mode:QUICK`. Keep the phone unlocked. Other apps can trigger runs while automation
+is enabled, so turn it off when finished. The in-app timer cancels when the activity pauses.
+Hour-based schedules are one-time reminders requiring confirmation and are cleared by reboot.
+
+**Privacy:** public summaries require a separate switch before submission. They include a linkable
+score, model, storage, chipset, memory, software build, day and runtime. They never expose the raw
+payload or certificate chain. Upgrade the Worker before using this option. Existing results are
+excluded from the public detail API. Regular submissions still contribute to aggregate rankings.
+Backups contain plaintext journals. Keep them private. Restore skips duplicates and excludes
+imported scores from public submission and pooled calibration. The archive limit is 500 logs,
+16 MiB per log and 128 MiB uncompressed total. Settings and credentials are excluded.
 
 ## 🔨 Building
 

@@ -203,7 +203,7 @@ VkBench::VkBench() : d(new VkImpl) {
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO}; app.pApplicationName = "Flatline"; app.apiVersion = VK_API_VERSION_1_2;
         VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO}; ii.pApplicationInfo = &app; ok(vkCreateInstance(&ii, nullptr, &d->inst), "Vulkan");
         uint32_t n = 1; vkEnumeratePhysicalDevices(d->inst, &n, &d->phys); if (!n || !d->phys) throw std::runtime_error("No Vulkan GPU");
-        VkPhysicalDeviceProperties pr; vkGetPhysicalDeviceProperties(d->phys, &pr); name = std::string(pr.deviceName) + " · Vulkan " + std::to_string(VK_API_VERSION_MAJOR(pr.apiVersion)) + "." + std::to_string(VK_API_VERSION_MINOR(pr.apiVersion));
+        VkPhysicalDeviceProperties pr; vkGetPhysicalDeviceProperties(d->phys, &pr); name = std::string(pr.deviceName) + " · Vulkan " + std::to_string(VK_API_VERSION_MAJOR(pr.apiVersion)) + "." + std::to_string(VK_API_VERSION_MINOR(pr.apiVersion)) + " · driver " + std::to_string(pr.driverVersion);
         vkGetPhysicalDeviceMemoryProperties(d->phys, &d->mem);
         uint32_t qn = 0; vkGetPhysicalDeviceQueueFamilyProperties(d->phys, &qn, nullptr); std::vector<VkQueueFamilyProperties> q(qn); vkGetPhysicalDeviceQueueFamilyProperties(d->phys, &qn, q.data());
         bool found = false; for (uint32_t i = 0; i < qn && !found; i++) if ((q[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && (q[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) { d->family = i; found = true; }

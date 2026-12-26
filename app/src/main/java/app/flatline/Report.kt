@@ -63,7 +63,7 @@ object Report {
     fun recharge(run: RunData): Recharge? {
         val s = run.samples.dropWhile { !it.plugged }; if (run.mode != Mode.RECHARGE || s.size < 2) return null
         val t0 = s.first().el
-        val marks = listOf(50, 80, 100).mapNotNull { m -> if (s.first().level >= m) null else s.firstOrNull { it.level >= m }?.let { m to (it.el - t0) / 60000.0 } }.toMap()
+        val marks = listOf(20, 50, 80, 90, 100).mapNotNull { m -> if (s.first().level >= m) null else s.firstOrNull { it.level >= m }?.let { m to (it.el - t0) / 60000.0 } }.toMap()
         return Recharge(s.first().level, s.last().level, marks, s.filter { it.plugged }.maxOf { it.mv * it.ma / 1e6 }, s.maxOf { it.batC })
     }
 }

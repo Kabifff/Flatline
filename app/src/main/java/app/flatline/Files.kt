@@ -101,6 +101,11 @@ internal object Files {
                         val r=requireNotNull(RunData.parse(records))
                         require(records.first()===r.header && r.id==id && r.header.optString("device").length<=128)
                         require(r.ended!=null || r.events.any{it.kind=="scored"})
+                        require(r.samples.zipWithNext().all { (a,b) -> a.el<=b.el })
+                        require(r.events.filter {it.kind=="frames"}.all { e ->
+                            val trace=JSONObject(e.detail).getJSONArray("trace")
+                            trace.length()<=120 && (0 until trace.length()).all {trace.getDouble(it).isFinite()}
+                        })
                         require(r.measures.all {it.value.isFinite() && it.value>0 && it.loop>0})
                         require(r.samples.all {it.level in 0..100 && it.batC.isFinite() && it.ma.isFinite()})
                         r.header.put("restored",true)

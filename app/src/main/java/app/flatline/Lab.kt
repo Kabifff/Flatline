@@ -153,6 +153,8 @@ private fun gpuClock(root:Boolean):String {
         }
         StandbyPanel(store,sample)
         SchedulePanel(act)
+        DelayedQuick(act,store)
+        MatchedComparisons(history)
         Heading("Battery outlook")
         Panel {
             val estimates=history.filter { !it.first.header.optBoolean("restored") && it.first.header.optString("model")==Build.MODEL }
@@ -174,7 +176,7 @@ private fun gpuClock(root:Boolean):String {
         history.take(12).forEach { (run,s) -> Panel {
             Note("${run.title} · ${DateFormat.getDateInstance().format(Date(run.wall))}")
             Pair2(run.header.optString("build"),s.performance?.toString() ?: "—")
-            run.events.firstOrNull{it.kind=="gpu"}?.let{Note(it.detail)}
+            run.events.filter { it.kind=="gpu" || it.kind=="vulkan" }.forEach{Note(it.detail)}
         } }
         ArchivePanel(store){revision++}
     }

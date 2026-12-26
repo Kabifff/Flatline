@@ -101,9 +101,25 @@ class CoreTest {
         val h = Report.battery(run(n), 5000)!!; assertTrue(h.fromGauge); assertEquals(90, h.percent)
         assertNull(Report.battery(run(drain(60)), 5000)); assertNull(Report.battery(run(drain()), 1500))
     }
+    @Test fun onlyIndependentCleanDrainsCalibrate() {
+        fun result(id: String, factor: Double): RunData {
+            val lines = drain(factor = factor)
+            lines.first().put("id", id)
+            return run(lines + event("scored", "DRAINED"))
+        }
+        val a = result("a", .8)
+        val b = result("b", 1.0)
+        val c = result("c", 1.3)
+        assertNull(Diagnostics.pooled(listOf(a,a,b)))
+        val median = Diagnostics.pooled(listOf(a,b,c))!!
+        assertEquals(score(drain()).means.getValue(Metric.CPU_SINGLE),median.values.getValue(Metric.CPU_SINGLE),.01)
+        c.header.put("restored",true)
+        assertNull(Diagnostics.pooled(listOf(a,b,c)))
+        assertFalse(Leaderboard.eligible(c,score(drain())))
+    }
     @Test fun rechargeReport() {
         val l = listOf(header(Mode.RECHARGE)) + (0..60).map { sample(it * 60_000L, minOf(100, it * 2), plug = true) }
-        val c = Report.recharge(run(l))!!; assertEquals(mapOf(50 to 25.0, 80 to 40.0, 100 to 50.0), c.minutesTo); assertEquals(8.0, c.peakW, 1e-9)
+        val c = Report.recharge(run(l))!!; assertEquals(mapOf(20 to 10.0, 50 to 25.0, 80 to 40.0, 90 to 45.0, 100 to 50.0), c.minutesTo); assertEquals(8.0, c.peakW, 1e-9)
     }
     /** The server scores results itself. These files tie its copy of the formula to this one. Refresh with WRITE_FIXTURES=1. */
     @Test fun serverUsesTheSameFormula() {

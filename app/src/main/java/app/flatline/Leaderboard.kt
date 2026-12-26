@@ -29,7 +29,7 @@ object Leaderboard {
     val url: String get() = BuildConfig.LEADERBOARD_URL
     val available get() = url.startsWith("https://")
 
-    fun eligible(run: RunData, s: Summary) = run.mode == Mode.DRAIN && s.outcome == Outcome.DRAINED && s.caveats.isEmpty() && s.score != null
+    fun eligible(run: RunData, s: Summary) = !run.header.optBoolean("restored") && run.mode == Mode.DRAIN && s.outcome == Outcome.DRAINED && s.caveats.isEmpty() && s.score != null
 
     private fun sha(b: ByteArray) = MessageDigest.getInstance("SHA-256").digest(b)
     /** Everything that is sent, apart from the security chip's certificate. No name, account, serial number or location. */
