@@ -17,7 +17,7 @@ object Native {
     /** GPU name, or "!" and the reason Vulkan can't be used. */
     external fun vkInfo(): String
     /** Seconds per frame; empty when unavailable or cancelled. */
-    external fun vkFrames(rays: Boolean, height: Int, ms: Int): DoubleArray
+    external fun vkFrames(rays: Boolean, width: Int, height: Int, ms: Int): DoubleArray
     external fun vkCheck(seed: Int): LongArray?
     external fun vkClose()
 }

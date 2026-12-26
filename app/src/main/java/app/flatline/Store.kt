@@ -22,11 +22,11 @@ class Store(private val ctx: Context) {
     fun summary(run: RunData) = Scoring.summarize(run, bootCount, baseline(run.profile))
 
     /** A run that was going when the app died, on this same boot: it can be continued. */
-    fun interrupted(): RunData? = all().firstOrNull { it.ended == null && it.bootCount == bootCount && it.mode != Mode.RECHARGE }
+    fun interrupted(): RunData? = all().firstOrNull { !it.header.optBoolean("restored") && it.ended == null && it.bootCount == bootCount && it.mode != Mode.RECHARGE }
 
     /** Scores every run that a power loss or restart cut off. Safe to call any number of times. */
     fun finishAfterBoot(): List<Pair<RunData, Summary>> = synchronized(Store::class.java) {
-        all().filter { it.ended == null && it.bootCount != bootCount && it.events.none { e -> e.kind == "scored" } }.map { run ->
+        all().filter { !it.header.optBoolean("restored") && it.ended == null && it.bootCount != bootCount && it.events.none { e -> e.kind == "scored" } }.map { run ->
             val s = summary(run); writeExport(run, s) // before the marker, so a crash here retries on next launch
             Journal(file(run.id)).use { it.write(JSONObject().put("t", "e").put("el", 0).put("k", "scored").put("d", s.outcome.name)) }
             run to s
@@ -63,6 +63,8 @@ class Store(private val ctx: Context) {
             .put("throttling", JSONArray(Report.throttling(run, base))).put("batteryHealthPct", Report.battery(run)?.percent ?: JSONObject.NULL).put("baseline", base.name).put("baselineMeasured", base.measured)
         o.put("averages", JSONObject().also { a -> s.means.forEach { (m, v) -> a.put(m.key, v) } })
         o.put("measurements", JSONArray().also { a -> run.measures.forEach { a.put(JSONObject().put("loop", it.loop).put("metric", it.metric.key).put("value", it.value)) } })
+        o.put("events", JSONArray(run.events.map { JSONObject().put("elapsed",it.el).put("kind",it.kind).put("detail",it.detail) }))
+        o.put("healthReport", JSONArray(Diagnostics.health(run,s,base)))
         return o.toString(2)
     }
 

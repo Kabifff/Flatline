@@ -34,12 +34,20 @@ data class Config(
     val threads: Int = 0, // 0 = one per core
     val profile: Profile = Profile.TORTURE,
     val phases: Set<Phase> = profile.phases,
+    val stopAt: Int = 0,
+    val pauseAt: Int = 50,
+    val repeats: Int = 20,
+    val width: Int = 0,
+    val neon: Boolean = false,
 ) {
+    val renderWidth get() = if (width > 0) width else renderHeight * 16 / 9
+    val loopSeconds get() = phaseSec * (phases.size + if (Phase.BURN in phases) 1 else 0)
     val isStandard get() = this == standard(profile)
     /** Scored measurements these settings should produce. */
     val expected: Set<Metric> get() = Metric.entries.filter { it.phase in phases && it.weight > 0 }.toSet()
 
     fun toJson() = JSONObject().put("phaseSec", phaseSec).put("renderHeight", renderHeight).put("brightnessPct", brightnessPct)
+        .put("stopAt", stopAt).put("pauseAt", pauseAt).put("repeats", repeats).put("width", width).put("neon", neon)
         .put("threads", threads).put("profile", profile.name).put("phases", phases.sorted().joinToString(",") { it.name })
 
     companion object {
@@ -52,6 +60,8 @@ data class Config(
                 o.optInt("phaseSec", d.phaseSec).coerceIn(2, 120), o.optInt("renderHeight", d.renderHeight).coerceIn(180, 2160),
                 o.optInt("brightnessPct", 50).coerceIn(1, 100), o.optInt("threads", 0).coerceIn(0, 64), p,
                 o.optString("phases").split(",").mapNotNull { n -> Phase.entries.find { it.name == n } }.toSet().ifEmpty { p.phases },
+                o.optInt("stopAt", 0).coerceIn(0, 99), o.optInt("pauseAt", 50).coerceIn(38, 50),
+                o.optInt("repeats", 20).coerceIn(2, 100), o.optInt("width", 0).let { if (it in 180..4320) it else 0 }, o.optBoolean("neon"),
             )
         }
     }
@@ -113,7 +123,7 @@ class RunData(val header: JSONObject, val samples: List<Sample>, val measures: L
     val config: Config get() = Config.fromJson(header.optJSONObject("config") ?: JSONObject())
     val bootCount: Int get() = header.optInt("boot", -1)
     val profile: Profile get() = config.profile
-    val title: String get() = if (mode == Mode.DRAIN) "${mode.label} · ${profile.label}" else mode.label
+    val title: String get() = if (mode == Mode.DRAIN && config.stopAt > 0) "Drain to ${config.stopAt}% · ${profile.label}" else if (mode == Mode.DRAIN) "${mode.label} · ${profile.label}" else mode.label
     val wall: Long get() = header.optLong("wall")
     val ended: String? get() = events.lastOrNull { it.kind == "end" }?.detail
 

@@ -51,6 +51,7 @@ class RunService : Service() {
             Intent(ctx, MainActivity::class.java).putExtra("open", runId), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
+    @Volatile private var targetReached = false
     private lateinit var journal: Journal
     private lateinit var store: Store
     private lateinit var probe: Probe
@@ -76,6 +77,8 @@ class RunService : Service() {
         var shutdown: BroadcastReceiver? = null; var sampler: Thread? = null; var id: String? = null
         try {
             wake.acquire(24 * 3600_000L)
+            targetReached = false
+            logged.clear()
             stopping = false; cooling = false; sampling = true; Native.cancel(false)
             store = Store(this); probe = Probe(this)
             val old = intent.getStringExtra("resume")?.let { store.load(it) }
@@ -92,10 +95,10 @@ class RunService : Service() {
             sampler = Thread({ sampleLoop() }, "sampler").apply { start() }
             if (mode == Mode.RECHARGE) recharge()
             else if (Phase.VERIFY in cfg.phases) Native.learn()
-            val loops = when (mode) { Mode.DRAIN -> Int.MAX_VALUE; Mode.STRESS -> STRESS_LOOPS; Mode.QUICK -> 1; Mode.RECHARGE -> 0 }
+            val loops = when (mode) { Mode.DRAIN -> Int.MAX_VALUE; Mode.STRESS -> cfg.repeats; Mode.QUICK -> 1; Mode.RECHARGE -> 0 }
             var loop = firstLoop
             while (loop <= loops && !stopping) { runLoop(loop, cfg); loop++ }
-            event("end", if (stopping) "stopped" else "finished")
+            event("end", if (stopping && !targetReached) "stopped" else "finished")
         } catch (t: Throwable) {
             Log.e("Flatline", "Run failed", t)
             runCatching { event("error", t.toString()); event("end", "stopped") }
@@ -115,6 +118,7 @@ class RunService : Service() {
             .put("wall", System.currentTimeMillis()).put("el", now()).put("app", packageManager.getPackageInfo(packageName, 0).versionName)
             .put("scoreVersion", SCORE_VERSION).put("model", Build.MODEL).put("device", Devices.find(Build.MODEL)?.name ?: "${Build.MANUFACTURER} ${Build.MODEL}").put("storageGb", gb)
             .put("target", Devices.isTarget(Build.MODEL, gb)).put("android", Build.VERSION.RELEASE).put("build", Build.DISPLAY)
+            .put("ramMb", android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem / 1048576)
             .put("soc", if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE).put("emulator", Store.isEmulator)
     }
 
@@ -137,9 +141,16 @@ class RunService : Service() {
                 val s = takeSample()
                 live.value = live.value?.copy(sample = s)
                 if (charging) continue
-                val hot = s.batC >= PAUSE_C || s.thermal >= PowerManager.THERMAL_STATUS_CRITICAL
+                val run = live.value ?: continue
+                if (run.mode == Mode.DRAIN && run.config.stopAt > 0 && s.level <= run.config.stopAt) {
+                    targetReached = true
+                    event("target", s.level.toString())
+                    stop()
+                    return
+                }
+                val hot = s.batC >= run.config.pauseAt || s.thermal >= PowerManager.THERMAL_STATUS_CRITICAL
                 if (!cooling && hot) { cooling = true; Native.cancel(true); event("cooling", "${s.batC} C, thermal status ${s.thermal}") }
-                else if (cooling && s.batC < RESUME_C && s.thermal < PowerManager.THERMAL_STATUS_CRITICAL) { event("cooled", "${s.batC} C"); cooling = false }
+                else if (cooling && s.batC < minOf(RESUME_C, run.config.pauseAt - 4.0) && s.thermal < PowerManager.THERMAL_STATUS_CRITICAL) { event("cooled", "${s.batC} C"); cooling = false }
             } catch (_: InterruptedException) { return } catch (t: Exception) { Log.e("Flatline", "Sample failed", t) }
         }
     }
@@ -167,7 +178,9 @@ class RunService : Service() {
             while (!stopping) {
                 awaitCool(); if (stopping) return
                 live.value = live.value?.copy(phase = phase, loop = loop)
+                val began = now()
                 val r = try { runPhase(phase, cfg) } catch (e: Exception) { Log.e("Flatline", "$phase failed", e); event("phase_failed", "$phase: $e"); emptyMap() }
+                event("phase", "$loop|${phase.name}|${now() - began}|${if (halted()) "interrupted" else "complete"}")
                 if (halted()) continue
                 if (r.isEmpty() && Metric.entries.any { it.phase == phase }) event("skipped", phase.name)
                 for ((m, v) in r) if (v.isFinite() && v > 0) { got[m] = v; journal.write(JSONObject().put("t", "m").put("el", now()).put("loop", loop).put("k", m.key).put("v", v)) }
@@ -206,8 +219,8 @@ class RunService : Service() {
                 val f = gpu(Gpu.Job.SCENE, 2 * ms, cfg)?.let { Gpu.fps(it) }
                 cpu.join(); if (f == null) emptyMap() else mapOf(Metric.BURN_GPU to f.first)
             }
-            Phase.VULKAN -> vulkan(false, cfg.renderHeight, ms, Metric.VK_SCENE)
-            Phase.RAYS -> vulkan(true, cfg.renderHeight * 3 / 4, ms, Metric.VK_RAYS)
+            Phase.VULKAN -> vulkan(false, cfg.renderWidth, cfg.renderHeight, ms, Metric.VK_SCENE)
+            Phase.RAYS -> vulkan(true, cfg.renderWidth * 3 / 4, cfg.renderHeight * 3 / 4, ms, Metric.VK_RAYS)
             Phase.VIDEO -> mapOf(Metric.VIDEO_ENC to Video.encodeRate(ms / 2, ::halted), Metric.VIDEO_DEC to Video.decodeRate(ms / 2, ::halted)).also { once("codec", Video.info) }
             Phase.WEB -> web("bench", ms)?.let { mapOf(Metric.WEB to it) }.orEmpty()
             Phase.BROWSE -> web("browse", ms)?.let { mapOf(Metric.BROWSE to it) }.orEmpty()
@@ -229,9 +242,11 @@ class RunService : Service() {
     private val logged = HashSet<String>()
     private fun once(kind: String, detail: String) { if (detail.isNotEmpty() && logged.add(kind)) event(kind, detail) }
 
-    private fun vulkan(rays: Boolean, height: Int, ms: Int, m: Metric): Map<Metric, Double> {
+    private fun vulkan(rays: Boolean, width: Int, height: Int, ms: Int, m: Metric): Map<Metric, Double> {
         val info = Native.vkInfo(); once("vulkan", info); if (info.startsWith("!")) return emptyMap()
-        return Gpu.fps(Native.vkFrames(rays, height, ms).toList())?.let { mapOf(m to it.first) }.orEmpty()
+        val times = Native.vkFrames(rays, width, height, ms).toList()
+        if (!halted()) frameReport(m.label, times)
+        return Gpu.fps(times)?.let { mapOf(m to it.first) }.orEmpty()
     }
     private fun web(what: String, ms: Int): Double? = Stage.await(::halted) { Stage.web }?.measure(what, ms, ::halted)
     /** Runs a test on the on-screen video surface, and stops it if the surface goes away. */
@@ -246,18 +261,27 @@ class RunService : Service() {
     }
 
     /** Null when the app is not on screen, since Android only lets a visible app draw. */
+    private fun frameReport(name: String, times: List<Double>) {
+        Diagnostics.frames(times)?.let { event("frames", it.encode(name)) }
+    }
+
     private fun gpu(job: Gpu.Job, ms: Int, cfg: Config): List<Double>? {
         Gpu.renderHeight = cfg.renderHeight
         val giveUp = now() + maxOf(2000, ms / 4); while (Gpu.view == null && now() < giveUp && !halted()) Thread.sleep(50)
         val v = Gpu.view ?: return null
-        if (!Gpu.start(job)) return null
+        if (!Gpu.start(job, cfg.renderWidth, cfg.neon)) return null
         val end = now() + ms; while (now() < end && !halted() && Gpu.view === v) Thread.sleep(50)
         val phase = Gpu.active
         val f = Gpu.stop()
         (phase?.failure ?: if (job == Gpu.Job.COMPUTE) Gpu.computeError else Gpu.error)?.let { event("gpu_error", it); return null }
         // The GPU's name is only known once drawing has started, which is after the log header is written.
         if (!gpuLogged && Gpu.info.isNotEmpty()) { gpuLogged = true; event("gpu", Gpu.info) }
-        return if (halted() || Gpu.view !== v) null else f
+        if (halted() || Gpu.view !== v) return null
+        if (job != Gpu.Job.COMPUTE) {
+            once("shader_ms", Gpu.compileMs.toString())
+            frameReport(live.value?.phase?.label ?: job.name, f)
+        }
+        return f
     }
 }
 

@@ -13,7 +13,8 @@ class Reminders : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
         RunService.channel(ctx, "reminder", "Test reminders", NotificationManager.IMPORTANCE_DEFAULT)
         ctx.getSystemService(NotificationManager::class.java).notify(7, Notification.Builder(ctx, "reminder").setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle("Time to repeat your drain test").setContentText("See how the battery and speed have changed").setAutoCancel(true).setContentIntent(RunService.openApp(ctx)).build())
+            .setContentTitle(if (i.action=="app.flatline.SCHEDULE") "Your scheduled benchmark" else "Time to repeat your drain test").setContentText("See how the battery and speed have changed").setAutoCancel(true).setContentIntent(RunService.openApp(ctx)).build())
+        if (i.action == "app.flatline.SCHEDULE") return
         Store(ctx).prefs.edit().putLong("remindedAt", System.currentTimeMillis()).apply()
     }
 

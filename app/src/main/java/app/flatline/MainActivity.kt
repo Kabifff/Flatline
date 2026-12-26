@@ -32,6 +32,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(); handle(intent)
         // Ask before a test, not during one: the dialog would cover the GPU tests.
         if (savedInstanceState == null && autoRun == null) requestNotifications()
+        val prefs = Store(this).prefs
+        themeMode = prefs.getString("theme","Neon") ?: "Neon"
+        spanish = prefs.getBoolean("spanish", java.util.Locale.getDefault().language == "es")
         setContent { App(this) }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handle(intent) }
@@ -43,7 +46,8 @@ class MainActivity : ComponentActivity() {
             val mode = Mode.entries.find { it.name.equals(i.getStringExtra("mode"), true) } ?: Mode.QUICK
             val d = Config.standard(Profile.entries.find { it.name.equals(i.getStringExtra("profile"), true) } ?: Profile.TORTURE)
             autoRun = mode to Config.fromJson(JSONObject().put("profile", d.profile.name).put("phaseSec", i.getIntExtra("phaseSec", d.phaseSec)).put("renderHeight", i.getIntExtra("renderHeight", d.renderHeight))
-                .put("brightnessPct", i.getIntExtra("brightnessPct", d.brightnessPct)).put("threads", i.getIntExtra("threads", d.threads)).put("phases", i.getStringExtra("phases") ?: ""))
+                .put("pauseAt", i.getIntExtra("pauseAt", 50)).put("stopAt", i.getIntExtra("stopAt", 0)).put("repeats", i.getIntExtra("repeats", 20))
+                .put("neon", i.getBooleanExtra("neon", false)).put("brightnessPct", i.getIntExtra("brightnessPct", d.brightnessPct)).put("threads", i.getIntExtra("threads", d.threads)).put("phases", i.getStringExtra("phases") ?: ""))
         }
         i.action = Intent.ACTION_MAIN // never repeat an automated start when the activity is recreated
     }

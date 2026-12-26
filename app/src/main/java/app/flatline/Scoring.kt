@@ -101,6 +101,7 @@ object Scoring {
         val first = run.samples.firstOrNull(); val last = run.samples.lastOrNull()
         val checks = run.checks.sumOf { it.checks + it.gpuChecks }; val errors = run.checks.sumOf { it.errors + it.gpuErrors }
         val caveats = if (run.mode == Mode.RECHARGE) emptyList() else buildList {
+            if (run.header.optBoolean("restored")) add("Restored from backup")
             if (!run.config.isStandard) add("Custom settings")
             val missing = (run.config.expected - by.keys).map { it.phase.label }.distinct()
             if (missing.isNotEmpty()) add("Did not run: ${missing.joinToString(", ").lowercase()}")
@@ -109,7 +110,7 @@ object Scoring {
             if (run.samples.any { it.saver }) add("Power saving was on")
             if (t.pluggedMs > 0) add("Charger was connected")
             if (run.mode == Mode.DRAIN) {
-                if (out != Outcome.DRAINED) add("Did not reach empty")
+                if (out != Outcome.DRAINED) add(if (run.config.stopAt > 0) "Partial discharge" else "Did not reach empty")
                 if ((first?.level ?: 0) < 99) add("Started at ${first?.level ?: 0}%, not full")
             } else if (out != Outcome.FINISHED) add("Did not finish")
             val total = max(1L, t.activeMs)

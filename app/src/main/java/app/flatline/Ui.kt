@@ -43,15 +43,11 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-private val Bg = Color(0xFF101010); private val Card = Color(0xFF191919); private val Line = Color(0xFF383838)
-private val Ink = Color(0xFFF4F3EF); private val Dim = Color(0xFFA9A8A2)
-private val Amber = Color(0xFFFBB315); private val Series = Color(0xFF3987E5); private val Good = Color(0xFF0AAC23)
+private sealed interface Screen { data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen; data object History : Screen; data object Board : Screen; data object Update : Screen; data object Lab : Screen }
 
-private sealed interface Screen { data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen; data object History : Screen; data object Board : Screen; data object Update : Screen }
-
-private fun hm(min: Double) = min.roundToInt().let { "${it / 60}h ${"%02d".format(it % 60)}m" }
-private fun num(v: Double) = if (v == 0.0) "0" else if (v >= 100) "%,.0f".format(v) else if (v >= 10) "%.1f".format(v) else "%.2f".format(v)
-private fun device(r: RunData) = r.header.optString("device")
+internal fun hm(min: Double) = min.roundToInt().let { "${it / 60}h ${"%02d".format(it % 60)}m" }
+internal fun num(v: Double) = if (v == 0.0) "0" else if (v >= 100) "%,.0f".format(v) else if (v >= 10) "%.1f".format(v) else "%.2f".format(v)
+internal fun device(r: RunData) = r.header.optString("device")
 
 @Composable fun App(act: MainActivity) {
     val store = remember { Store(act) }
@@ -63,7 +59,7 @@ private fun device(r: RunData) = r.header.optString("device")
         if (act.openUpdates.value) { screen = Screen.Update; act.openUpdates.value = false }
     }
     LaunchedEffect(live?.id) { act.holdScreen(live?.takeIf { it.mode != Mode.RECHARGE }?.config) }
-    MaterialTheme(darkColorScheme(primary = Amber, onPrimary = Color.Black, background = Bg, surface = Bg, onSurface = Ink, surfaceContainerHigh = Card, outline = Line, outlineVariant = Line, secondaryContainer = Color(0xFF4A3608), onSecondaryContainer = Ink, onSurfaceVariant = Dim)) {
+    MaterialTheme(colorScheme = palette()) {
         Surface(Modifier.fillMaxSize(), color = Bg) {
             val l = live
             if (l?.mode == Mode.RECHARGE) RechargeScreen(l) else if (l != null) RunScreen(act, l) else when (val s = screen) {
@@ -71,6 +67,7 @@ private fun device(r: RunData) = r.header.optString("device")
                 is Screen.Result -> ResultScreen(act, store, s.id) { screen = Screen.Home }
                 Screen.Custom -> CustomScreen(store, { screen = Screen.Update }) { screen = Screen.Home }
                 Screen.Update -> UpdateScreen(store) { screen = Screen.Custom }
+                Screen.Lab -> LabScreen(act, store) { screen = Screen.Home }
                 Screen.Phone -> PhoneScreen { screen = Screen.Home }
                 Screen.Display -> DisplayTest { screen = Screen.Home }
                 Screen.History -> HistoryScreen(act, store) { screen = Screen.Home }
@@ -81,18 +78,18 @@ private fun device(r: RunData) = r.header.optString("device")
 }
 
 // ---------- building blocks ----------
-@Composable private fun Page(title: String, back: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+@Composable internal fun Page(title: String, back: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     if (back != null) BackHandler(onBack = back)
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(14.dp)) {
-        if (back != null) TextButton(back, contentPadding = PaddingValues(0.dp)) { Text("Back") }
-        Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
+        if (back != null) TextButton(back, contentPadding = PaddingValues(0.dp)) { Text(tr("Back","Volver")) }
+        if (title == "Flatline") Horizon() else Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
         content(); Spacer(Modifier.height(24.dp))
     }
 }
-@Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).padding(16.dp), Arrangement.spacedBy(8.dp), content = content)
-@Composable private fun Heading(t: String) = Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Ink, modifier = Modifier.padding(top = 8.dp))
-@Composable private fun Note(t: String) = Text(t, color = Dim, fontSize = 14.sp, lineHeight = 20.sp)
-@Composable private fun Pair2(k: String, v: String) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+@Composable internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).border(1.dp, Line.copy(alpha=.65f), RoundedCornerShape(14.dp)).padding(16.dp), Arrangement.spacedBy(8.dp), content = content)
+@Composable internal fun Heading(t: String) = Text(t, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = violet, modifier = Modifier.padding(top = 8.dp))
+@Composable internal fun Note(t: String) = Text(t, color = Dim, fontSize = 14.sp, lineHeight = 20.sp)
+@Composable internal fun Pair2(k: String, v: String) = Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
     Text(k, color = Dim, fontSize = 14.sp, modifier = Modifier.weight(1f)); Text(v, color = Ink, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
 }
 
@@ -124,7 +121,7 @@ private fun device(r: RunData) = r.header.optString("device")
                     checked = store.prefs.getLong("updateChecked", 0)
                     message = if (release == null) "Flatline is up to date." else ""
                 }
-            }) { Text("Check for updates") }
+            }) { Text(tr("Check for updates","Buscar actualizaciones")) }
             release?.let { update ->
                 Text("Flatline ${update.version} available", color = Amber)
                 Button(enabled = !busy, onClick = {
@@ -176,7 +173,9 @@ private fun checks(act: MainActivity): List<Ready> {
     var broken by remember { mutableStateOf<RunData?>(null) }
     var checks by remember { mutableStateOf(checks(act)) }
     var confirm by remember { mutableStateOf(false) }
-    val config = if (mode == Mode.DRAIN && profile != Profile.TORTURE) Config.standard(profile) else remember { store.config }
+    var target by remember { mutableIntStateOf(0) }
+    val stored = remember { store.config }
+    val config = if (mode == Mode.DRAIN) (if (profile != Profile.TORTURE) Config.standard(profile).copy(pauseAt = stored.pauseAt) else stored).copy(stopAt = target) else stored
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { store.finishAfterBoot(); broken = store.interrupted(); list = store.all().map { it to store.summary(it) } }
         while (true) { delay(2000); checks = checks(act) }
@@ -184,6 +183,10 @@ private fun checks(act: MainActivity): List<Ready> {
     Page("Flatline") {
         val gb = remember { Probe.storageGb(act) }
         Note("${Devices.find(Build.MODEL)?.name ?: Build.MODEL} · $gb GB" + if (Devices.isTarget(Build.MODEL, gb)) " · reference phone" else "")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button({ go(Screen.Lab) }, Modifier.weight(1f)) { Text(tr("Lab","Laboratorio")) }
+            OutlinedButton({ go(Screen.Custom) }, Modifier.weight(1f)) { Text(tr("Settings","Ajustes")) }
+        }
         broken?.let { r ->
             Panel {
                 Text("A test was interrupted", color = Ink, fontWeight = FontWeight.SemiBold); Note("The app closed at ${r.samples.lastOrNull()?.level ?: "?"}% battery. Continue where it left off, or keep what was measured.")
@@ -196,7 +199,13 @@ private fun checks(act: MainActivity): List<Ready> {
         Panel {
             Mode.entries.forEach { m ->
                 Row(Modifier.fillMaxWidth().selectable(m == mode, role = Role.RadioButton) { mode = m }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(m == mode, null); Column(Modifier.padding(start = 12.dp)) { Text(m.label, color = Ink, fontWeight = FontWeight.Medium); Note(m.blurb) }
+                    RadioButton(m == mode, null); Column(Modifier.padding(start = 12.dp)) { Text(if (spanish) listOf("Descarga","Estabilidad","Prueba rápida","Registro de carga")[m.ordinal] else if (m == Mode.DRAIN && target > 0) "Partial discharge" else m.label, color = Ink, fontWeight = FontWeight.Medium)
+                    Note(when(m) {
+                        Mode.DRAIN -> if (target > 0) "Stops at $target% · unranked" else m.blurb
+                        Mode.STRESS -> "${stored.repeats} loops of selected tests"
+                        Mode.QUICK -> "One loop · about ${stored.loopSeconds / 60 + 1} min"
+                        else -> m.blurb
+                    }) }
                 }
             }
         }
@@ -204,6 +213,9 @@ private fun checks(act: MainActivity): List<Ready> {
             Text("Drain by", color = Ink, fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Profile.entries.forEach { p -> FilterChip(p == profile, { profile = p }, { Text(p.label) }) } }
             Note(profile.blurb + ".")
+            Choice(tr("Stop at battery % · 0 runs to shutdown","Fin de descarga (%)"), listOf(0,10,20,30,50,80), target) { target = it }
+            if (target > 0) Slider(target.toFloat(), { target = it.roundToInt() }, valueRange=1f..99f, steps=97)
+            if (target > 0) Note("Stop at $target%. Sampling may overshoot slightly.")
         }
         if (mode == Mode.DRAIN) Panel {
             Text("Before you start", color = Ink, fontWeight = FontWeight.SemiBold)
@@ -217,11 +229,12 @@ private fun checks(act: MainActivity): List<Ready> {
             Note("Airplane mode keeps calls and syncing out of the result.")
         }
         if (mode != Mode.RECHARGE && !config.isStandard) Note("Custom settings are on, so the result will be unranked.")
-        Button({ if (mode == Mode.DRAIN) confirm = true else act.begin(mode, config) }, Modifier.fillMaxWidth().height(54.dp)) { Text(if (mode == Mode.DRAIN) "Start drain test" else "Start ${mode.label.lowercase()}", fontSize = 16.sp) }
+        Button({ if (mode == Mode.DRAIN) confirm = true else act.begin(mode, config) }, Modifier.fillMaxWidth().heightIn(min=54.dp),
+            enabled = mode != Mode.DRAIN || target == 0 || target < Probe(act).sample(0,true,false).level) { Text(if (spanish) "Iniciar prueba" else if (mode == Mode.DRAIN) "Start drain test" else "Start ${mode.label.lowercase()}", fontSize = 16.sp) }
         if (act.cameraRefused.value) Note("The camera profile needs camera access. You can allow it in the phone's settings for Flatline.")
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.History) }) { Text("History") }; TextButton({ go(Screen.Board) }) { Text("Leaderboard") }; TextButton({ go(Screen.Custom) }) { Text("Settings") } }
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.Phone) }) { Text("Phone info") }; TextButton({ go(Screen.Display) }) { Text("Display test") } }
-        Heading("Results")
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.History) }) { Text(tr("History","Historial")) }; TextButton({ go(Screen.Board) }) { Text(tr("Leaderboard","Clasificación")) }; TextButton({ go(Screen.Custom) }) { Text(tr("Settings","Ajustes")) } }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.Phone) }) { Text(tr("Phone info","Dispositivo")) }; TextButton({ go(Screen.Display) }) { Text(tr("Display test","Pantalla")) } }
+        Heading(tr("Results","Resultados"))
         if (list?.isEmpty() == true) Note("No results yet.")
         list?.filter { it.first.id != broken?.id }?.forEach { (r, s) ->
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Card).clickable { go(Screen.Result(r.id)) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -231,8 +244,8 @@ private fun checks(act: MainActivity): List<Ready> {
         }
     }
     if (confirm) AlertDialog({ confirm = false }, { Button({ confirm = false; act.begin(Mode.DRAIN, config) }) { Text("Start drain test") } }, dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
-        title = { Text("This will empty the battery") },
-        text = { Text("The phone will get hot and switch itself off. Save your work, put it on a hard, open surface away from anything flammable, and stay nearby. The test pauses if the battery reaches ${RunService.PAUSE_C.toInt()} °C.\n\nAfterwards, charge it, turn it on and unlock it. Your score arrives as a notification.\n\nFull drains wear the battery a little each time.") })
+        title = { Text(if(target > 0) "Stop at $target% battery" else "This will empty the battery") },
+        text = { Text(if (target>0) "Keep the phone unplugged on a hard, open surface and stay nearby. This run pauses at ${config.pauseAt} °C and will not be ranked." else "The phone will get hot and switch itself off. Save your work, put it on a hard, open surface away from anything flammable, and stay nearby. The test pauses if the battery reaches ${config.pauseAt} °C.\n\nAfterwards, charge it, turn it on and unlock it. Your score arrives as a notification.\n\nFull drains wear the battery a little each time.") })
 }
 
 // ---------- while running ----------
@@ -253,14 +266,15 @@ private fun checks(act: MainActivity): List<Ready> {
             val s = l.sample; val min = (now - l.startedEl) / 60000.0
             Text("${s.level}%", color = Ink, fontSize = 56.sp, fontWeight = FontWeight.Bold, lineHeight = 58.sp)
             Text(if (s.cooling) "Paused to cool down" else l.phase?.label ?: "Starting", color = Amber, fontSize = 15.sp)
-            Pair2("Running for", hm(min)); Pair2("Loop", if (l.mode == Mode.STRESS) "${l.loop} of ${RunService.STRESS_LOOPS}" else "${l.loop}")
+            Pair2("Running for", hm(min)); Pair2("Loop", if (l.mode == Mode.STRESS) "${l.loop} of ${l.config.repeats}" else "${l.loop}")
             Pair2("Battery", "${s.batC} °C"); Pair2("Power", if (s.ma > 0) "%.1f W".format(s.mv * s.ma / 1e6) else "Not reported")
+            LiveInstruments(l, now)
             if (l.loopScores.size > 1) Pair2("Speed vs first loop", "${(l.loopScores.last() / l.loopScores.first() * 100).roundToInt()}%")
             if (s.plugged) Text("Unplug the charger: this run is now unranked", color = Amber, fontSize = 13.sp)
-            OutlinedButton({ ask = true }) { Text("Stop test") }
+            OutlinedButton({ ask = true }) { Text(tr("Stop test","Detener prueba")) }
         }
     }
-    if (ask) AlertDialog({ ask = false }, { Button({ ask = false; RunService.stop() }) { Text("Stop test") } }, dismissButton = { TextButton({ ask = false }) { Text("Keep running") } },
+    if (ask) AlertDialog({ ask = false }, { Button({ ask = false; RunService.stop() }) { Text(tr("Stop test","Detener prueba")) } }, dismissButton = { TextButton({ ask = false }) { Text("Keep running") } },
         title = { Text("Stop this test?") }, text = { Text(if (l.mode == Mode.DRAIN) "A drain test only gets a score if the battery runs out. What has been measured so far is kept." else "What has been measured so far is kept.") })
 }
 
@@ -294,7 +308,7 @@ private fun checks(act: MainActivity): List<Ready> {
         Note("${device(r)} · ${r.header.optInt("storageGb")} GB · Android ${r.header.optString("android")}")
         Panel {
             Text(s.score?.let { "%,d".format(it) } ?: "No overall score", color = Ink, fontSize = if (s.score != null) 60.sp else 26.sp, fontWeight = FontWeight.Bold)
-            Note(s.outcome.label + if (r.mode == Mode.DRAIN && s.score == null) ". A drain test is scored when the battery runs out." else "")
+            Note(s.outcome.label + if (r.config.stopAt>0) ". Partial discharge to ${r.config.stopAt}%." else if (r.mode == Mode.DRAIN && s.score == null) ". A drain test is scored when the battery runs out." else "")
             if (r.mode == Mode.DRAIN && r.profile != Profile.TORTURE && s.outcome == Outcome.DRAINED) Text("${hm(s.runtimeMin)} of ${r.profile.label.lowercase()}", color = Ink, fontSize = 20.sp)
             if (s.errors > 0) Text("This phone got ${s.errors} calculations wrong. A healthy phone gets none wrong, however hot it is.", color = Color(0xFFFF6B5E), fontWeight = FontWeight.SemiBold)
             if (s.caveats.isNotEmpty()) Text("Unranked: " + s.caveats.joinToString(". "), color = Amber, fontSize = 14.sp)
@@ -310,6 +324,7 @@ private fun checks(act: MainActivity): List<Ready> {
             Pair2("Energy used", if (s.energyWh > 0) "%.1f Wh".format(s.energyWh) else "Not reported"); Pair2("Hottest battery", "%.1f °C".format(s.peakBatC))
             if (s.coolingMin > 0) Pair2("Paused to cool down", hm(s.coolingMin))
         }
+        DiagnosticPanel(r,s,base)
         val slow = remember(r, base) { Report.throttling(r, base) }
         if (r.mode != Mode.QUICK) { Heading("Slowdown"); Panel { slow.forEach { Text(it, color = Ink, fontSize = 15.sp, lineHeight = 21.sp) } } }
         if (s.checks > 0 || r.mode == Mode.DRAIN) { Heading("Health"); Panel {
@@ -336,7 +351,7 @@ private fun checks(act: MainActivity): List<Ready> {
             TextButton({ showGpu = !showGpu }) { Text(if (showGpu) "Hide GPU details" else "How was the GPU scored?") }
             if (showGpu) Panel {
                 val h = r.config.renderHeight
-                Note("Off-screen 3D scenes: ${h * 16 / 9} × $h. The GPU score combines results relative to ${if (base.measured) "your saved" else "estimated"} references using a weighted geometric mean. A score of 1,000 matches the reference.")
+                Note("Off-screen 3D scenes: ${r.config.renderWidth} × $h. The GPU score combines results relative to ${if (base.measured) "your saved" else "estimated"} references using a weighted geometric mean. A score of 1,000 matches the reference.")
                 val weight = gpuMetrics.filter { it in s.means }.sumOf { it.weight }
                 for (m in gpuMetrics) {
                     val value = s.means[m]
@@ -356,13 +371,18 @@ private fun checks(act: MainActivity): List<Ready> {
             Pair2(m.label, "${num(v)} ${m.unit}$delta") } } }
         TextButton({ table = !table }) { Text(if (table) "Hide every loop" else "Show every loop") }
         if (table) Panel { r.measures.groupBy { it.loop }.forEach { (loop, ms) -> Text("Loop $loop, minute ${mins(ms.last().el).roundToInt()}", color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold); ms.forEach { Pair2(it.metric.label, "${num(it.value)} ${it.metric.unit}") } } }
+        ReportFiles(r,s,base)
         Heading("Use this result")
         Button({ act.startActivity(ResultCard.share(act, r, s, base)) }, Modifier.fillMaxWidth()) { Text("Share result card") }
         if (Leaderboard.available && Leaderboard.eligible(r, s)) SubmitPanel(r, s)
         val mine = Scoring.baselineFrom(r, s, "${device(r)}, ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(r.wall))}")
+        if (mine != null) {
+            val pooled = remember(others,r) { Diagnostics.pooled(listOf(r)+others.map { it.first }) }
+            if(pooled != null) OutlinedButton({store.setBaseline(r.profile,pooled); version++}) { Text("Calibrate · ${pooled.name}") }
+        }
         if (mine != null) OutlinedButton({ store.setBaseline(r.profile, mine); version++ }, Modifier.fillMaxWidth()) { Text("Make this run the 1,000-point reference") }
         if (base.measured) TextButton({ store.setBaseline(r.profile, null); version++ }) { Text("Go back to estimated reference") }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton({ saveCsv.launch("$id.csv") }) { Text("Save CSV") }; OutlinedButton({ saveJson.launch("$id.json") }) { Text("Save JSON") } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedButton({ saveCsv.launch("$id.csv") }) { Text(tr("Save CSV","Guardar CSV")) }; OutlinedButton({ saveJson.launch("$id.json") }) { Text(tr("Save JSON","Guardar JSON")) } }
         TextButton({ del = true }) { Text("Delete result") }
     }
     if (pick) AlertDialog({ pick = false }, { TextButton({ pick = false }) { Text("Close") } }, title = { Text("Compare with") }, text = { Column(Modifier.verticalScroll(rememberScrollState())) { others.forEach { o ->
@@ -388,6 +408,7 @@ private fun checks(act: MainActivity): List<Ready> {
     val c = remember(r) { Report.recharge(r) }; val ctx = LocalContext.current
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.csv(r).toByteArray()) } } }
     Page("Recharge log", back) {
+        ReportFiles(r,store.summary(r),store.baseline(r.profile))
         Note("${device(r)} · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(r.wall))}")
         if (c == null) Note("The charger was never connected, so there is nothing to show.") else {
             Panel {
@@ -399,7 +420,7 @@ private fun checks(act: MainActivity): List<Ready> {
             val t0 = r.samples.first().el; val k = maxOf(1, r.samples.size / 400); val thin = r.samples.filterIndexed { i, _ -> i % k == 0 }; fun x(s: Sample) = (s.el - t0) / 60000.0
             if (thin.size > 2) { Chart("Battery level", "%", thin.map { x(it) to it.level.toDouble() }, 0.0, 100.0); if (thin.any { it.ma > 0 }) Chart("Charging power", "W", thin.map { x(it) to it.mv * it.ma / 1e6 }, 0.0); Chart("Battery temperature", "°C", thin.map { x(it) to it.batC }) }
         }
-        OutlinedButton({ saveCsv.launch("${r.id}.csv") }) { Text("Save CSV") }
+        OutlinedButton({ saveCsv.launch("${r.id}.csv") }) { Text(tr("Save CSV","Guardar CSV")) }
         TextButton({ store.delete(r.id); back() }) { Text("Delete result") }
     }
 }
@@ -448,7 +469,7 @@ private fun checks(act: MainActivity): List<Ready> {
 }
 
 /** One series, one axis. Touch or drag to read a value. */
-@Composable private fun Chart(title: String, unit: String, pts: List<Pair<Double, Double>>, min: Double? = null, max: Double? = null, x: (Double) -> String = ::hm, marks: List<Double> = emptyList()) {
+@Composable internal fun Chart(title: String, unit: String, pts: List<Pair<Double, Double>>, min: Double? = null, max: Double? = null, x: (Double) -> String = ::hm, marks: List<Double> = emptyList()) {
     var at by remember(pts) { mutableStateOf<Int?>(null) }
     val lo0 = pts.minOf { it.second }; val hi0 = pts.maxOf { it.second }; val pad = maxOf((hi0 - lo0) * .1, hi0 * .01, .1)
     val lo = min ?: (lo0 - pad); val hi = max ?: (hi0 + pad); val x0 = pts.first().first; val x1 = maxOf(pts.last().first, x0 + .01)
@@ -475,15 +496,17 @@ private fun checks(act: MainActivity): List<Ready> {
 @Composable private fun CustomScreen(store: Store, updates: () -> Unit, back: () -> Unit) {
     var c by remember { mutableStateOf(store.config) }; var auto by remember { mutableStateOf(store.prefs.getBoolean("automation", false)) }
     fun set(n: Config) { c = n; store.config = n }
-    Page("Settings", back) {
-        OutlinedButton(updates, Modifier.fillMaxWidth()) { Text("App updates") }
+    Page(tr("Settings","Ajustes"), back) {
+        Appearance(store)
+        OutlinedButton(updates, Modifier.fillMaxWidth()) { Text(tr("App updates","Actualizaciones")) }
         Note(if (c.isStandard) "Standard settings. Results are ranked." else "Custom settings. Results are saved but unranked.")
         Note("These apply to the torture profile, the stability loop and the quick benchmark. Other profiles always use their own settings.")
         Choice("Seconds per test", listOf(5, 10, 20, 40, 60), c.phaseSec) { set(c.copy(phaseSec = it)) }
-        Choice("3D scene height", listOf(720, 1080, 1440, 2160), c.renderHeight) { set(c.copy(renderHeight = it)) }
+        Choice("3D scene height", listOf(720, 1080, 1440, 2160), c.renderHeight) { set(c.copy(renderHeight = it, width = 0)) }
         Choice("Screen brightness %", listOf(1, 25, 50, 75, 100), c.brightnessPct) { set(c.copy(brightnessPct = it)) }
         Choice("CPU threads (0 = all cores)", listOf(0, 1, 2, 4, 8, 16), c.threads) { set(c.copy(threads = it)) }
-        Heading("Tests")
+        TestOptions(c, store, ::set)
+        Heading(tr("Tests","Pruebas"))
         Panel { Phase.entries.filter { it in Profile.TORTURE.phases }.forEach { p -> Toggle(p.label, p in c.phases) { on -> val n = if (on) c.phases + p else c.phases - p; if (n.isNotEmpty()) set(c.copy(phases = n)) } } }
         if (!c.isStandard) OutlinedButton({ set(Config()) }) { Text("Restore standard settings") }
         Heading("After a drain")
@@ -491,12 +514,14 @@ private fun checks(act: MainActivity): List<Ready> {
         Panel { Toggle("Record the recharge", re) { re = it; store.prefs.edit().putBoolean("autoRecharge", it).apply() }; Note("When the phone starts again after a drain test, logs charging speed and heat up to 100%.") }
         Heading("Automation")
         Panel { Toggle("Allow adb automation", auto) { auto = it; store.prefs.edit().putBoolean("automation", it).apply() }; Note("Lets a connected computer, or another app on this phone, start tests. Leave it off when you don't need it.") }
-        Heading("About")
+        val ctx = LocalContext.current
+        TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/Kabifff/Flatline/releases"))) }) { Text(tr("Release notes and update history","Historial de versiones")) }
+        Heading(tr("About","Acerca de"))
         Panel { Pair2("Version", BuildConfig.VERSION_NAME); Note("Flatline is free software under the GNU General Public License, version 3. It comes with no warranty. You may share and change it under that license.\n\nSource code and licenses: github.com/Kabifff/Flatline") }
     }
 }
-@Composable private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set).padding(vertical = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(label, color = Ink); Switch(on, null) }
-@Composable private fun Choice(label: String, options: List<Int>, value: Int, set: (Int) -> Unit) = Column { Text(label, color = Ink, fontSize = 15.sp); Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { options.forEach { FilterChip(it == value, { set(it) }, { Text("$it") }) } } }
+@Composable internal fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set).padding(vertical = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { Text(label, color = Ink, modifier=Modifier.weight(1f)); Switch(on, null) }
+@Composable internal fun Choice(label: String, options: List<Int>, value: Int, set: (Int) -> Unit) = Column { Text(label, color = Ink, fontSize = 15.sp); Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { options.forEach { FilterChip(it == value, { set(it) }, { Text("$it") }) } } }
 
 @Composable private fun PhoneScreen(back: () -> Unit) {
     val ctx = LocalContext.current; val probe = remember { Probe(ctx) }; var s by remember { mutableStateOf(probe.sample(0, true, false)) }

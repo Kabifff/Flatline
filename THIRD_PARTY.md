@@ -7,6 +7,7 @@ libraries below. Their licenses are compatible with GPLv3. The GPL and Apache te
 |---|---|---|
 | Jetpack Compose, Material 3, AndroidX Core and Activity, and the AndroidX libraries they need | User interface | [Apache 2.0](app/src/main/assets/licenses/Apache-2.0.txt) |
 | Kotlin standard library and kotlinx libraries | Kotlin runtime | [Apache 2.0](app/src/main/assets/licenses/Apache-2.0.txt) |
+| ZXing Core 3.5.3 (ZXing authors) | Offline QR codes | [Apache 2.0](app/src/main/assets/licenses/Apache-2.0.txt) |
 | LLVM libc++ (from the Android NDK) | C++ runtime | Apache 2.0 with the [LLVM exception](https://llvm.org/LICENSE.txt) |
 
 Used only to build or test, and not in the APK: Gradle and its wrapper (Apache 2.0), the Android Gradle plugin

@@ -21,7 +21,7 @@ object Gpu {
 
     // The renderer can finish a frame after the service has started the next phase.
     // Each invocation owns its samples, even for consecutive runs of the same job.
-    internal class Phase(val job: Job, val height: Int) {
+    internal class Phase(val job: Job, val height: Int, val width: Int = height * 16 / 9, val neon: Boolean = false) {
         private val samples = ArrayList<Double>()
         private var closed = false
         @Volatile var failure: String? = null
@@ -46,9 +46,10 @@ object Gpu {
     @Volatile var computeError: String? = null
     /** Set while a surface exists and the app is on screen. */
     @Volatile var view: GLSurfaceView? = null
-    fun start(j: Job): Boolean {
+    @Volatile var compileMs = 0L
+    fun start(j: Job, width: Int, neon: Boolean): Boolean {
         val v = view ?: return false
-        active = Phase(j, renderHeight)
+        active = Phase(j, renderHeight, width, neon)
         v.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         return true
     }
@@ -86,6 +87,8 @@ private class StressRenderer : GLSurfaceView.Renderer {
     private var sw = 1; private var sh = 1; private var frame = 0; private var ok = false; private var computeOk = false
 
     override fun onSurfaceCreated(gl: GL10?, c: EGLConfig?) {
+        val started = System.nanoTime()
+        skyline = 0
         ok = false
         previous = null
         fbo = 0; tex = 0; depth = 0
@@ -106,6 +109,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
             glBufferData(GL_SHADER_STORAGE_BUFFER, COMP_ITEMS * 16, null, GL_DYNAMIC_COPY)
             computeOk = true; Gpu.computeError = null
         } catch (e: RuntimeException) { Gpu.computeError = e.message; Log.w("Flatline", "GPU compute is not available", e) }
+        Gpu.compileMs = (System.nanoTime() - started) / 1_000_000
         repeat(8) { glGetError() } // errors from the failed probe must not be blamed on the 3D test
     }
 
@@ -122,6 +126,10 @@ private class StressRenderer : GLSurfaceView.Renderer {
         val job = phase.job
         if (previous !== phase) {
             previous = phase
+            if (phase.neon && skyline == 0 && job != Gpu.Job.COMPUTE) {
+                try { skyline = program(GL_VERTEX_SHADER to FULL_VS, GL_FRAGMENT_SHADER to SKYLINE) }
+                catch (e: Exception) { phase.fail(e.message ?: "Shader unavailable"); return }
+            }
             frame = 0
             lastGame = 0
             if (job == Gpu.Job.COMPUTE) {
@@ -134,7 +142,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
         val t0 = System.nanoTime()
         do {
             val a = System.nanoTime()
-            if (job == Gpu.Job.SCENE) scene(phase.height) else compute()
+            if (job == Gpu.Job.SCENE) scene(phase) else compute()
             if (!fence(phase)) return
             val s = (System.nanoTime() - a) / 1e9
             phase.record(if (job == Gpu.Job.SCENE) s else COMP_FLOP / s / 1e9)
@@ -150,7 +158,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
         // Aim slightly early and let vsync do the final alignment.
         if (lastGame != 0L) { val wait = lastGame + 15_500_000L - System.nanoTime(); if (wait > 1_000_000L) Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt()) }
         val start = System.nanoTime()
-        scene(phase.height)
+        scene(phase)
         if (!fence(phase)) return
         present(phase.job)
         if (!checkGl(phase)) return
@@ -178,8 +186,13 @@ private class StressRenderer : GLSurfaceView.Renderer {
         return false
     }
 
-    private fun scene(h: Int) {
-        val w = h * 16 / 9; if (fboH != h) buildTarget(w, h)
+    private var skyline = 0
+    private var fboW = 0
+    private fun scene(phase: Gpu.Phase) {
+        val h = phase.height
+        val w = phase.width
+        if (fboH != h || fboW != w) { buildTarget(w, h); fboW = w }
+        val march = if (phase.neon) skyline else this.march
         val t = (frame++ % 3600) / 60f
         glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, w, h)
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
@@ -190,7 +203,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
         // Geometry-heavy pass: 600 instances x 4,608 triangles = 2.8 million triangles.
         glEnable(GL_DEPTH_TEST); glUseProgram(mesh); glBindVertexArray(vao)
         val p = FloatArray(16); val v = FloatArray(16); val m = FloatArray(16)
-        Matrix.perspectiveM(p, 0, 55f, 16f / 9f, .1f, 100f); Matrix.setLookAtM(v, 0, 14 * sin(t * .3f), 5f, 14 * cos(t * .3f), 0f, 0f, 0f, 0f, 1f, 0f)
+        Matrix.perspectiveM(p, 0, 55f, w.toFloat() / h, .1f, 100f); Matrix.setLookAtM(v, 0, 14 * sin(t * .3f), 5f, 14 * cos(t * .3f), 0f, 0f, 0f, 0f, 1f, 0f)
         Matrix.multiplyMM(m, 0, p, 0, v, 0)
         glUniformMatrix4fv(glGetUniformLocation(mesh, "vp"), 1, false, m, 0); glUniform1f(glGetUniformLocation(mesh, "t"), t)
         glDrawElementsInstanced(GL_TRIANGLES, indexCount, GL_UNSIGNED_SHORT, 0, 600)
@@ -205,7 +218,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
         glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, sw, sh); glDisable(GL_DEPTH_TEST); glClear(GL_COLOR_BUFFER_BIT)
         if ((job != Gpu.Job.SCENE && job != Gpu.Job.GAME) || tex == 0) return
         glUseProgram(post); glBindVertexArray(emptyVao); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex)
-        glUniform1f(glGetUniformLocation(post, "aspect"), sw.toFloat() / sh * 9f / 16f)
+        glUniform1f(glGetUniformLocation(post, "aspect"), sw.toFloat() / sh * fboH / fboW)
         glDrawArrays(GL_TRIANGLES, 0, 3)
     }
 
@@ -278,6 +291,30 @@ precision highp float; in vec3 N,W; flat in float id; out vec4 o;
 void main(){ vec3 n=normalize(N), c=mix(vec3(.98,.7,.08),vec3(.2,.5,.9),fract(id*.618)), s=vec3(.02);
  for(int i=0;i<8;i++){ float a=float(i)*.785; vec3 l=vec3(cos(a)*8.,4.,sin(a)*8.)-W; float d=length(l); l/=d; vec3 h=normalize(l+normalize(-W));
   s+=(c*max(dot(n,l),0.)+pow(max(dot(n,h),0.),48.))*9./(d*d+4.); } o=vec4(s/(1.+s),1); }"""
+        // Night Drive: an infinite illuminated causeway through mirrored towers.
+        const val SKYLINE = """#version 300 es
+precision highp float;
+in vec2 uv; out vec4 o; uniform vec2 res; uniform float t;
+void main(){
+ vec2 p=(uv-.5)*vec2(res.x/res.y,1.);
+ vec3 ice=vec3(.01,.94,1.), pink=vec3(1.,.025,.42);
+ float y=p.y-.03, depth=1./max(abs(y),.001);
+ vec2 road=vec2(p.x*depth,depth+t*2.);
+ vec2 grid=abs(fract(road*.6)-.5)/max(fwidth(road*.6),vec2(.001));
+ float d=length(p-vec2(.0,.16));
+ vec3 col=mix(vec3(.024,.008,.13),pink,.48*exp(-d*5.));
+ if(d<.13 && (p.y>.16 || fract(y*92.)>.35)) col=mix(pink,vec3(1.,.76,.1),smoothstep(.03,.29,p.y));
+ if(y<0.) col+=mix(ice,pink,abs(sin(t*.3)))*exp(-min(grid.x,grid.y))*min(1.,abs(y)*10.);
+ for(int i=0;i<22;i++){
+   float z=mod(float(i)-t*1.5,22.)+1.;
+   vec2 q=vec2(abs(p.x),y)*z-vec2(1.6+.45*sin(float(i)*12.),.3);
+   vec2 b=abs(q)-vec2(.23,.55+.35*cos(float(i)*4.));
+   float edge=max(b.x,b.y);
+   if(edge<0.) col*=.28;
+   col+=mix(ice,pink,step(.0,p.x))*.7*exp(-abs(edge)*64.);
+ }
+ o=vec4(col,1.);
+}"""
         const val MARCH_FS = """#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform vec2 res; uniform float t;
 float map(vec3 p){ float s=1.; vec3 q=p; for(int i=0;i<7;i++){ q=mod(q-1.,2.)-1.; float k=1.25/max(dot(q,q),.2); q*=k; s*=k; } return .25*abs(q.y)/s+.0006; }

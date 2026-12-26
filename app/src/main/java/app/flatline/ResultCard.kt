@@ -18,11 +18,14 @@ import kotlin.math.roundToInt
 object ResultCard {
     private const val W = 1080; private const val H = 1350; private const val M = 72f
     private fun paint(size: Float, color: Int, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = Typeface.create(Typeface.SANS_SERIF, if (bold) Typeface.BOLD else Typeface.NORMAL) }
-    private val ink = Color.rgb(244, 243, 239); private val dim = Color.rgb(169, 168, 162); private val amber = Color.rgb(251, 179, 21); private val blue = Color.rgb(57, 135, 229)
+    private val ink = Color.rgb(244, 243, 239); private val dim = Color.rgb(169, 168, 162); private val amber = Color.rgb(255, 99, 159); private val blue = Color.rgb(88,246,236)
     private fun hm(min: Double) = min.roundToInt().let { if (it >= 60) "${it / 60}h ${"%02d".format(it % 60)}m" else "$it min" }
 
     fun draw(run: RunData, s: Summary, base: Baseline): Bitmap {
-        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); val c = Canvas(bmp); c.drawColor(Color.rgb(16, 16, 16))
+        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); val c = Canvas(bmp); c.drawColor(Color.rgb(9,10,27))
+        val glow = Paint().apply { shader = android.graphics.LinearGradient(0f,0f,W.toFloat(),0f,blue,amber,android.graphics.Shader.TileMode.CLAMP) }
+        c.drawRect(0f,0f,W.toFloat(),18f,glow)
+        for(i in 0..9) c.drawLine(W-300f+i*24,300f,W-370f+i*24,445f,paint(1f, Color.rgb(75,48,109)).apply{strokeWidth=8f})
         c.drawText("FLATLINE", M, 118f, paint(34f, amber, true).apply { letterSpacing = .12f })
         c.drawText(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(run.wall)), W - M, 118f, paint(30f, dim).apply { textAlign = Paint.Align.RIGHT })
         val name = paint(56f, ink, true); val device = run.header.optString("device"); while (name.measureText(device) > W - 2 * M) name.textSize -= 2

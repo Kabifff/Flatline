@@ -25,8 +25,8 @@ JNIEXPORT jlongArray JNICALL F(verify)(JNIEnv* e, jobject, jint threads, jint ms
     auto r = lp::verify(threads, ms, g_known); jlong v[3] = {r.checks, r.errors, r.badCore}; jlongArray a = e->NewLongArray(3); e->SetLongArrayRegion(a, 0, 3, v); return a;
 }
 JNIEXPORT jstring JNICALL F(vkInfo)(JNIEnv* e, jobject) { std::lock_guard<std::mutex> l(g_vkLock); auto& v = vk(); return e->NewStringUTF((v.error().empty() ? v.device() + (v.hasRayTracing() ? " \xc2\xb7 ray tracing" : "") : "!" + v.error()).c_str()); }
-JNIEXPORT jdoubleArray JNICALL F(vkFrames)(JNIEnv* e, jobject, jboolean rays, jint h, jint ms) {
-    std::lock_guard<std::mutex> l(g_vkLock); auto& v = vk(); int w = (h * 16 / 9 + 1) & ~1; return doubles(e, rays ? v.rayScene(w, h, ms) : v.scene(w, h, ms));
+JNIEXPORT jdoubleArray JNICALL F(vkFrames)(JNIEnv* e, jobject, jboolean rays, jint width, jint h, jint ms) {
+    std::lock_guard<std::mutex> l(g_vkLock); auto& v = vk(); int w = width; return doubles(e, rays ? v.rayScene(w, h, ms) : v.scene(w, h, ms));
 }
 /** checked, wrong; null when the GPU could not run the check. */
 JNIEXPORT jlongArray JNICALL F(vkCheck)(JNIEnv* e, jobject, jint seed) {
