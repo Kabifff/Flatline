@@ -25,11 +25,19 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           if [ ! -w /dev/kvm ]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-          echo no | avdmanager create avd -n preview -k 'system-images;android-34;default;x86_64' --device pixel_6
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force --path "$ANDROID_AVD_HOME/preview.avd" -n preview -k 'system-images;android-34;default;x86_64' --device pixel_6
+          if [ ! -f "$ANDROID_AVD_HOME/preview.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/preview.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/preview.ini"
+          fi
+          test -f "$ANDROID_AVD_HOME/preview.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           ./gradlew --stop
           df -h .
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd preview -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 2048 -cores 2 -partition-size 2048 -no-metrics > emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd preview -no-window -no-audio -no-snapshot -gpu swiftshader -no-boot-anim -memory 2048 -cores 2 -partition-size 2048 > emulator.log 2>&1 &
           pid=$!
           trap 'tail -60 emulator.log; adb emu kill || true' EXIT
           for i in {1..80}; do
