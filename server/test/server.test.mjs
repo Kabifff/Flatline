@@ -1,12 +1,22 @@
 // Runs the real Worker and database locally.
 import test, { after, before } from "node:test"; import assert from "node:assert/strict"; import { execFileSync, spawn } from "node:child_process"; import { mkdtempSync, readFileSync, rmSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path"; import { DIGEST, phone, root } from "./chain.mjs";
-const dir = new URL("..", import.meta.url).pathname, state = mkdtempSync(join(tmpdir(), "flatline-")), port = 8791, at = `http://127.0.0.1:${port}`, { cases } = JSON.parse(readFileSync(new URL("./fixture.json", import.meta.url))), bin = join(dir, "node_modules/.bin/wrangler"); let dev, log = "";
+import { fileURLToPath } from "node:url";
+const dir = fileURLToPath(new URL("..", import.meta.url)), state = mkdtempSync(join(tmpdir(), "flatline-")), port = 8791, at = `http://127.0.0.1:${port}`, { cases } = JSON.parse(readFileSync(new URL("./fixture.json", import.meta.url))), bin = join(dir, "node_modules/wrangler/bin/wrangler.js"); let dev, log = "";
 before(async () => {
-  execFileSync(bin, ["d1", "migrations", "apply", "DB", "--local", "--persist-to", state], { cwd: dir, env: { ...process.env, CI: "1" } });
-  dev = spawn(bin, ["dev", "--local", "--port", port, "--persist-to", state, "--var", `TEST_ROOT:${root.spki.toString("base64")}`, "--var", "REVOKED:{}", "--var", `SIGNERS:${DIGEST.toString("hex")}`], { cwd: dir, detached: true, env: { ...process.env, CI: "1" } }); dev.stdout.on("data", d => log += d); dev.stderr.on("data", d => log += d);
+  execFileSync(process.execPath, [bin, "d1", "migrations", "apply", "DB", "--local", "--persist-to", state], { cwd: dir, env: { ...process.env, CI: "1" } });
+  dev = spawn(process.execPath, [bin, "dev", "--local", "--port", port, "--persist-to", state, "--var", `TEST_ROOT:${root.spki.toString("base64")}`, "--var", "REVOKED:{}", "--var", `SIGNERS:${DIGEST.toString("hex")}`], { cwd: dir, windowsHide: true, detached: process.platform !== "win32", env: { ...process.env, CI: "1" } }); dev.stdout.on("data", d => log += d); dev.stderr.on("data", d => log += d);
   for (let i = 0; i < 100; i++) { try { if ((await fetch(at + "/v1/models")).ok) return; } catch {} await new Promise(r => setTimeout(r, 300)); } throw new Error("Server did not start: " + log);
 });
-after(() => { try { process.kill(-dev.pid); } catch {} rmSync(state, { recursive: true, force: true }); });
+after(() => {
+  if (dev?.pid && dev.exitCode === null && !dev.signalCode) {
+    try {
+      if (process.platform === "win32") {
+        execFileSync("taskkill.exe", ["/pid", String(dev.pid), "/T", "/F"], {windowsHide:true});
+      } else process.kill(-dev.pid);
+    } catch (err) { if (err.code !== "ESRCH") throw err; }
+  }
+  rmSync(state, { recursive: true, force: true, maxRetries: 5 });
+});
 const post = async (p, b) => { const r = await fetch(at + p, { method: "POST", body: typeof b === "string" ? b : JSON.stringify(b) }); return [r.status, await r.json()]; };
 async function send(d, o = {}) { const { nonce } = (await post("/v1/nonce", {}))[1], p = phone(nonce, o), data = Buffer.from(JSON.stringify(d)); const b = { nonce, payload: data.toString("base64"), signature: p.sign(data).toString("base64"), chain: p.chain.map(c => c.toString("base64")) }; o.change?.(b); return [...await post("/v1/results", b), b]; }
 const run = (i, f = 1) => { const d = structuredClone(cases[0].payload); d.run = String(i).padStart(32, "0"); d.measures.forEach(m => { if (m[1] === "cpu_multi") m[2] *= f; }); return d; };
