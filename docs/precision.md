@@ -44,6 +44,10 @@ The optional graphical dashboard requires Python with Tk. Check the devices you 
 
 Replace each SERIAL with an authorized device ID. Starts are concurrent and can differ in time. Watch polls every five seconds. Press Ctrl+C to stop watching. Collection reads completed JSON exports into ~/.flatline/history.db and writes comparison.csv. Both contain private device information and are unencrypted. Throughput transfers 4 MiB through the existing ADB transport, including startup overhead.
 
+## Wear OS display
+
+Install Flatline-Watch.apk on an Android 11 or newer watch. The optional lab setup uses two already authorized ADB devices and a desktop relay. Enable automation on the phone. Run `python tools/watch_relay.py PHONE_SERIAL WATCH_SERIAL` on the desktop. The watch displays battery level, battery temperature, loop and last index while the monitor is visible. The dial clears stale readings after 16 seconds. Ctrl+C stops forwarding. The watch app has no network permission and stores no readings. For ordinary paired use without ADB, use the phone notification option instead.
+
 ## Development checks
 
 Run `./gradlew testDebugUnitTest` and `python -B tools/test_command_center.py`. The Android preview workflow uses a disposable Android 14 emulator. A simulated unplugged battery permits a short, unranked three-loop CPU smoke test. Never use emulator numbers as device scores.

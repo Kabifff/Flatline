@@ -23,6 +23,16 @@ class ConsoleTests(unittest.TestCase):
                 cc.report(db)
                 self.assertIn("device-test,run-12.json,721", (cc.HOME/"comparison.csv").read_text())
 
+    def test_watch_relay(self):
+        import watch_relay
+        with patch.object(cc.subprocess, "run") as adb:
+            watch_relay.forward("wear", dict(temp=31.2, level=76, loop=3, id="private"))
+            cmd = adb.call_args.args[0]
+            self.assertEqual(["adb", "-s", "wear"], cmd[:3])
+            self.assertIn("312", cmd)
+            self.assertNotIn("private", cmd)
+            self.assertEqual(4, cmd.count("--ei"))
+
     def test_explicit_target(self):
         with patch.object(cc.subprocess, "run") as adb:
             cc.remote("test", "precision")

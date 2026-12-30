@@ -76,6 +76,7 @@ jobs:
           mkdir -p dist
           ./gradlew testDebugUnitTest assembleRelease "-PleaderboardUrl=$LEADERBOARD_URL"
           cp app/build/outputs/apk/release/app-release.apk dist/Flatline.apk
+          cp watch/build/outputs/apk/release/watch-release.apk dist/Flatline-Watch.apk
       - name: Check the APK
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
@@ -84,9 +85,10 @@ jobs:
           if "$tools/dexdump" dist/Flatline.apk | grep -E "Class descriptor *: 'Lcom/(qualcomm|google/android/gms|google/firebase)/"; then echo "::error::The APK has proprietary code in it."; exit 1; fi
           signer=$("$tools/apksigner" verify --print-certs dist/Flatline.apk | sed -n 's/^.*certificate SHA-256 digest: //p' | head -1)
           echo "Signed by $signer"
+          "$tools/apksigner" verify --print-certs dist/Flatline-Watch.apk | grep -F "certificate SHA-256 digest: $signer"
           # The leaderboard accepts only this key, and phones accept updates only from the key they first installed.
           if [ -n "$FLATLINE_KEYSTORE_FILE" ] && ! grep -q "\"SIGNERS\": \".*$signer" server/wrangler.jsonc; then echo "::error::This is not the key named in server/wrangler.jsonc."; exit 1; fi
-          cd dist && sha256sum Flatline.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+          cd dist && sha256sum Flatline.apk Flatline-Watch.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: flatline
@@ -111,5 +113,5 @@ jobs:
           printf '%s\n' \
             "Download **Flatline.apk** on your phone and open it. Needs Android 11 or later on an arm64 phone." "" \
             "Free software under the [GNU GPL v3](https://github.com/$GITHUB_REPOSITORY/blob/v$V/LICENSE). The complete source is this tag." > notes.md
-          gh release create "v$V" dist/Flatline.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "v$V" dist/Flatline.apk dist/Flatline-Watch.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Flatline $V" --notes-file notes.md --generate-notes --latest
