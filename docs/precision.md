@@ -31,6 +31,7 @@ Use Python 3.10+ and Android platform tools on Windows, Linux or macOS. Pair the
 
 ```sh
 adb devices
+python tools/dashboard.py SERIAL_A SERIAL_B
 python tools/command_center.py quick SERIAL
 python tools/command_center.py precision SERIAL_A SERIAL_B
 python tools/command_center.py watch SERIAL_A SERIAL_B
@@ -38,6 +39,8 @@ python tools/command_center.py stop SERIAL_A SERIAL_B
 python tools/command_center.py collect SERIAL_A SERIAL_B
 python tools/command_center.py throughput SERIAL
 ```
+
+The optional graphical dashboard requires Python with Tk. Check the devices you want to control. Pink shows temperature, cyan shows the most recent loop index. Enable **Collect on idle** to attempt collection after a live stream stops. A disconnected device needs manual collection after reconnecting. Export writes all locally collected results.
 
 Replace each SERIAL with an authorized device ID. Starts are concurrent and can differ in time. Watch polls every five seconds. Press Ctrl+C to stop watching. Collection reads completed JSON exports into ~/.flatline/history.db and writes comparison.csv. Both contain private device information and are unencrypted. Throughput transfers 4 MiB through the existing ADB transport, including startup overhead.
 

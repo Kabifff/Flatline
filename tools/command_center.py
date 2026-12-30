@@ -54,12 +54,14 @@ HOME = pathlib.Path.home() / ".flatline"
 
 
 def report(db):
-    keys = ["score", "performance", "stability", "peakBatteryC", "energyWh", "runtimeMin"]
+    keys = ["score", "performance", "stability", "peakBatteryC", "energyWh", "runtimeMin",
+            "mean", "cvPct", "interval95HalfWidth"]
     with (HOME / "comparison.csv").open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["device", "file", *keys])
         for device, name, payload in db.execute("select * from runs order by name"):
             data = json.loads(payload)
+            data.update(data.get("precision", {}))
             writer.writerow(["device-" + device, name, *[
                 data[k] if isinstance(data.get(k), (int, float)) else "" for k in keys]])
     print(HOME / "comparison.csv")
