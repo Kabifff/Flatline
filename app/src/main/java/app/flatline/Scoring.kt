@@ -120,7 +120,7 @@ object Scoring {
         }
         fun pts(d: Double?) = d?.let { Math.round(it * 1000).toInt() }
         return Summary(out, pts(score), pts(perf), pts(end), stab, means,
-            means.entries.groupBy { it.key.group }.mapNotNull { (g, es) -> pts(index(es.associate { it.toPair() }))?.let { g to it } }.toMap(),
+            if (run.config.sweep) emptyMap() else means.entries.groupBy { it.key.group }.mapNotNull { (g, es) -> pts(index(es.associate { it.toPair() }))?.let { g to it } }.toMap(),
             run.measures.maxOfOrNull { it.loop } ?: 0, runtime, t.coolingMs / 60000.0, t.wh,
             run.samples.maxOfOrNull { it.batC } ?: 0.0, run.samples.maxOfOrNull { it.thermal } ?: 0,
             first?.level ?: 0, last?.level ?: 0, caveats, checks, errors)

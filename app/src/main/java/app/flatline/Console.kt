@@ -101,3 +101,15 @@ internal fun sweepHeight(loop: Int) = listOf(540,720,1080,1440,2160)[(loop-1).co
         OutlinedButton({act.begin(Mode.STRESS,gpu)}) { Text("Endurance  /  ${gpu.repeats} loops") }
     }
 }
+
+@Composable internal fun CompletionStrip(id:String) {
+    val progress = remember(id) { Animatable(0f) }
+    LaunchedEffect(id) { progress.animateTo(1f,tween(780)) }
+    Canvas(Modifier.fillMaxWidth().height(7.dp)) {
+        repeat(54) { i ->
+            val dx = size.width/54
+            drawRect(if(i>=progress.value*54) Line else if(i<40) laser else sunset,
+                Offset(i*dx,0f),Size(dx*.73f,size.height))
+        }
+    }
+}

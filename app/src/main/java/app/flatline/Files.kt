@@ -147,27 +147,50 @@ internal object Files {
     val scope=rememberCoroutineScope()
     val resolver=LocalContext.current.contentResolver
     var status by remember {mutableStateOf("")}
-    fun process(uri:android.net.Uri?,restore:Boolean) {
-        if(uri==null)return
+    var secure by remember {mutableStateOf(false)}
+    var pass by remember {mutableStateOf("")}
+    var busy by remember {mutableStateOf(false)}
+    fun process(uri:android.net.Uri?,restore:Boolean,encrypted:Boolean=false) {
+        if(uri==null || busy)return
+        val secret=pass
+        if(encrypted && secret.length<12){ status="Enter the passphrase and choose the file again."; return }
+        pass=""
+        busy=true
         scope.launch {
             status=withContext(Dispatchers.IO) {
                 runCatching {
                     if(restore) {
-                        val count=requireNotNull(resolver.openInputStream(uri)).use {Files.restore(store,it)}
+                        val count=requireNotNull(resolver.openInputStream(uri)).use {Files.restore(store,if(encrypted) PrivateArchive.open(secret,it) else it)}
                         "$count results restored"
                     } else {
-                        requireNotNull(resolver.openOutputStream(uri)).use {Files.backup(store,it)}
+                        val sealedBytes=if(encrypted) PrivateArchive.seal(secret){Files.backup(store,it)} else null
+                        requireNotNull(resolver.openOutputStream(uri,"wt")).use {
+                            if(sealedBytes==null) Files.backup(store,it) else it.write(sealedBytes)
+                        }
                         "Backup saved"
                     }
-                }.getOrElse {"Could not finish. Check the file and free space."}
+                }.getOrElse {"Could not finish. Check passphrase, file size and free space."}
             }
+            busy=false
             refresh()
         }
     }
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){process(it,false)}
     val load=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){process(it,true)}
+    val seal=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){process(it,false,true)}
+    val unseal=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){process(it,true,true)}
     Heading("Local backup")
     Note("Completed test logs only. Restore trusted Flatline archives. Existing runs are skipped and restored runs are unranked.")
-    Row {TextButton({save.launch("Flatline-results.zip")}){Text("Backup")}; TextButton({load.launch(arrayOf("application/zip"))}){Text("Restore")}}
+    Toggle("Passphrase protected transfer",secure) { secure=it; pass="" }
+    if(secure) {
+        Note("Choose a local or synced folder. Under 8 MiB compressed. Use a unique passphrase of at least 12 characters. Lost passphrases cannot be recovered.")
+        OutlinedTextField(pass,{pass=it},label={Text("Passphrase")},singleLine=true,
+            visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
+        Row {
+            TextButton({seal.launch("Flatline.flt")},enabled=!busy && pass.length>=12){ Text("Encrypt") }
+            TextButton({unseal.launch(arrayOf("*/*"))},enabled=!busy && pass.length>=12){ Text("Decrypt and restore") }
+        }
+    } else if(!busy) Row {TextButton({save.launch("Flatline-results.zip")}){Text("Backup")}; TextButton({load.launch(arrayOf("application/zip"))}){Text("Restore")}}
     if(status.isNotBlank()) Note(status)
 }

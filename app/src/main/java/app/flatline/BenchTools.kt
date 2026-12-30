@@ -137,7 +137,7 @@ private suspend fun verifyBlocks(dir: File, mb: Int, disk: Boolean): String {
     val rows=remember(history) {
         history.filter { (r,s) -> !r.header.optBoolean("restored") && r.mode!=Mode.RECHARGE &&
             r.header.optString("model")==Build.MODEL && r.header.optInt("scoreVersion")==SCORE_VERSION &&
-            !r.config.sweep && s.errors==0 && r.samples.none { it.plugged } }
+            !r.config.sweep && s.errors==0L && r.samples.none { it.plugged } }
     }
     Panel {
         Heading("Personal bests")

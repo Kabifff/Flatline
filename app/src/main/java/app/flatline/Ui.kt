@@ -81,7 +81,7 @@ internal fun device(r: RunData) = r.header.optString("device")
 // ---------- building blocks ----------
 @Composable internal fun Page(title: String, back: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     if (back != null) BackHandler(onBack = back)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max=840.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(14.dp)) {
         if (back != null) TextButton(back, contentPadding = PaddingValues(0.dp)) { Text(tr("Back","Volver")) }
         if (title == "Flatline") Horizon() else Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Ink)
         content(); Spacer(Modifier.height(24.dp))
@@ -215,6 +215,8 @@ private fun checks(act: MainActivity): List<Ready> {
         if (mode == Mode.STRESS) Panel {
             Toggle("Precision Mode", precise) { precise = it }
             if (precise) {
+                Note("Reference setup  /  1. Choose your normal workload. 2. Unplug, turn off battery saver and close other apps. 3. Run the trials and save a stable mean from Results.")
+                OutlinedButton({ trial=stored.copy(startC=33,repeats=5,restSec=300,shuffle=false) }) { Text("Use reference settings") }
                 Choice("Repetitions", listOf(3,5,10), trial.repeats) { trial = trial.copy(repeats = it) }
                 Choice("Maximum starting battery temperature (C)", listOf(28,30,33,35,37), trial.startC) { trial = trial.copy(startC = it) }
                 Choice("Minimum rest (seconds)", listOf(0,60,300,900,1800), trial.restSec) { trial = trial.copy(restSec = it) }
@@ -326,6 +328,7 @@ private fun checks(act: MainActivity): List<Ready> {
             }
         }
         if (r.config.startC > 0) PrecisionReport(r, base, store)
+        if(r.config.startC == 0 && r.ended=="finished") CompletionStrip(id)
         Note("${device(r)} · ${r.header.optInt("storageGb")} GB · Android ${r.header.optString("android")}")
         Panel {
             Text(s.score?.let { "%,d".format(it) } ?: "No overall score", color = Ink, fontSize = if (s.score != null) 60.sp else 26.sp, fontWeight = FontWeight.Bold)
@@ -367,7 +370,7 @@ private fun checks(act: MainActivity): List<Ready> {
         }
         Heading(tr("Scores by part","Puntuaciones por componente")); Panel { s.groups.forEach { (g, v) -> Pair2(g, "%,d".format(v)) } }
         val gpuMetrics = r.config.expected.filter { it.group == "GPU" }
-        if (gpuMetrics.isNotEmpty()) {
+        if (!r.config.sweep && gpuMetrics.isNotEmpty()) {
             var showGpu by remember { mutableStateOf(false) }
             TextButton({ showGpu = !showGpu }) { Text(if (showGpu) "Hide GPU details" else "How was the GPU scored?") }
             if (showGpu) Panel {
@@ -549,7 +552,7 @@ private fun checks(act: MainActivity): List<Ready> {
         var re by remember { mutableStateOf(store.prefs.getBoolean("autoRecharge", true)) }
         Panel { Toggle("Record the recharge", re) { re = it; store.prefs.edit().putBoolean("autoRecharge", it).apply() }; Note("When the phone starts again after a drain test, logs charging speed and heat up to 100%.") }
         Heading(tr("Automation","Automatización"))
-        Panel { Toggle("Allow adb automation", auto) { auto = it; store.prefs.edit().putBoolean("automation", it).apply() }; Note("Lets a connected computer, or another app on this phone, start tests. Leave it off when you don't need it.") }
+        Panel { Toggle("Allow adb automation", auto) { auto = it; store.prefs.edit().putBoolean("automation", it).apply() }; Note("Lets a connected computer, or another app on this phone, start and stop tests. Shares live readings in app-specific storage. Leave it off when you don't need it.") }
         val ctx = LocalContext.current
         TextButton({ ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/Kabifff/Flatline/releases"))) }) { Text(tr("Release notes and update history","Historial de versiones")) }
         Heading(tr("About","Acerca de"))

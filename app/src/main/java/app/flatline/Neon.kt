@@ -83,7 +83,8 @@ internal val Good = Color(0xFF70F3B0)
             }
             drawRect(Brush.horizontalGradient(listOf(Bg.copy(.95f),Color.Transparent),endX=w*.78f))
         }
-        val prefs = Store(LocalContext.current).prefs
+        val context = LocalContext.current
+        val prefs = remember(context) { Store(context).prefs }
         var ready by remember { mutableStateOf(!prefs.getBoolean("boot",false)) }
         LaunchedEffect(Unit) { kotlinx.coroutines.delay(850); ready=true }
         Column(Modifier.padding(19.dp)) {

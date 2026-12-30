@@ -61,6 +61,15 @@ class Store(private val ctx: Context) {
             .put("peakBatteryC", s.peakBatC).put("firstLevel", s.firstLevel).put("lastLevel", s.lastLevel).put("loops", s.loops)
             .put("scoreVersion", run.header.optInt("scoreVersion", 1)).put("checks", s.checks).put("wrongResults", s.errors)
             .put("throttling", JSONArray(Report.throttling(run, base))).put("batteryHealthPct", Report.battery(run)?.percent ?: JSONObject.NULL).put("baseline", base.name).put("baselineMeasured", base.measured)
+        if (run.config.startC>0) {
+            val matched=matchedTrials(run,base)
+            val report=JSONObject().put("matchedLoops",JSONArray(matched.map { it.first }))
+            trialStats(matched.map { it.second })?.let { stats ->
+                report.put("mean",stats.mean).put("interval95HalfWidth",stats.radius)
+                    .put("cvPct",stats.cv).put("flaggedLoops",JSONArray(stats.unusual.map { matched[it].first }))
+            }
+            o.put("precision",report)
+        }
         o.put("averages", JSONObject().also { a -> s.means.forEach { (m, v) -> a.put(m.key, v) } })
         o.put("measurements", JSONArray().also { a -> run.measures.forEach { a.put(JSONObject().put("loop", it.loop).put("metric", it.metric.key).put("value", it.value)) } })
         o.put("events", JSONArray(run.events.map { JSONObject().put("elapsed",it.el).put("kind",it.kind).put("detail",it.detail) }))
