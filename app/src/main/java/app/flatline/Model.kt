@@ -39,6 +39,9 @@ data class Config(
     val repeats: Int = 20,
     val width: Int = 0,
     val neon: Boolean = false,
+    val startC: Int = 0,
+    val restSec: Int = 60,
+    val shuffle: Boolean = false,
 ) {
     val renderWidth get() = if (width > 0) width else renderHeight * 16 / 9
     val loopSeconds get() = phaseSec * (phases.size + if (Phase.BURN in phases) 1 else 0)
@@ -48,6 +51,7 @@ data class Config(
 
     fun toJson() = JSONObject().put("phaseSec", phaseSec).put("renderHeight", renderHeight).put("brightnessPct", brightnessPct)
         .put("stopAt", stopAt).put("pauseAt", pauseAt).put("repeats", repeats).put("width", width).put("neon", neon)
+        .apply { if (startC > 0) put("startC", startC).put("restSec", restSec).put("shuffle", shuffle) }
         .put("threads", threads).put("profile", profile.name).put("phases", phases.sorted().joinToString(",") { it.name })
 
     companion object {
@@ -62,6 +66,8 @@ data class Config(
                 o.optString("phases").split(",").mapNotNull { n -> Phase.entries.find { it.name == n } }.toSet().ifEmpty { p.phases },
                 o.optInt("stopAt", 0).coerceIn(0, 99), o.optInt("pauseAt", 50).coerceIn(38, 50),
                 o.optInt("repeats", 20).coerceIn(2, 100), o.optInt("width", 0).let { if (it in 180..4320) it else 0 }, o.optBoolean("neon"),
+                o.optInt("startC").takeIf { it in 25..37 } ?: 0,
+                o.optInt("restSec",60).coerceIn(0,1800), o.optBoolean("shuffle"),
             )
         }
     }

@@ -176,7 +176,9 @@ private fun checks(act: MainActivity): List<Ready> {
     var confirm by remember { mutableStateOf(false) }
     var target by remember { mutableIntStateOf(0) }
     val stored = remember { store.config }
-    val config = if (mode == Mode.DRAIN) (if (profile != Profile.TORTURE) Config.standard(profile).copy(pauseAt = stored.pauseAt) else stored).copy(stopAt = target) else stored
+    var precise by remember { mutableStateOf(false) }
+    var trial by remember { mutableStateOf(stored.copy(startC = 33, repeats = 3)) }
+    val config = if (mode == Mode.STRESS && precise) trial else if (mode == Mode.DRAIN) (if (profile != Profile.TORTURE) Config.standard(profile).copy(pauseAt = stored.pauseAt) else stored).copy(stopAt = target) else stored
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { store.finishAfterBoot(); broken = store.interrupted(); list = store.all().map { it to store.summary(it) } }
         while (true) { delay(2000); checks = checks(act) }
@@ -203,11 +205,21 @@ private fun checks(act: MainActivity): List<Ready> {
                     RadioButton(m == mode, null); Column(Modifier.padding(start = 12.dp)) { Text(if (spanish) listOf("Descarga","Estabilidad","Prueba rápida","Registro de carga")[m.ordinal] else if (m == Mode.DRAIN && target > 0) "Partial discharge" else m.label, color = Ink, fontWeight = FontWeight.Medium)
                     Note(when(m) {
                         Mode.DRAIN -> if (target > 0) "Stops at $target% · unranked" else m.blurb
-                        Mode.STRESS -> "${stored.repeats} loops of selected tests"
+                        Mode.STRESS -> "${if (mode == Mode.STRESS) config.repeats else stored.repeats} loops of selected tests"
                         Mode.QUICK -> "One loop · about ${stored.loopSeconds / 60 + 1} min"
                         else -> m.blurb
                     }) }
                 }
+            }
+        }
+        if (mode == Mode.STRESS) Panel {
+            Toggle("Precision Mode", precise) { precise = it }
+            if (precise) {
+                Choice("Repetitions", listOf(3,5,10), trial.repeats) { trial = trial.copy(repeats = it) }
+                Choice("Maximum starting battery temperature (C)", listOf(28,30,33,35,37), trial.startC) { trial = trial.copy(startC = it) }
+                Choice("Minimum rest (seconds)", listOf(0,60,300,900,1800), trial.restSec) { trial = trial.copy(restSec = it) }
+                Toggle("Shuffle phases per loop", trial.shuffle) { trial = trial.copy(shuffle = it) }
+                Note("Unranked. Stay unplugged and keep Flatline visible. Stops at 15% or after 30 extra minutes waiting for cool conditions.")
             }
         }
         if (mode == Mode.DRAIN) Panel {
@@ -269,7 +281,8 @@ private fun checks(act: MainActivity): List<Ready> {
             Text(if (s.cooling) "Paused to cool down" else l.phase?.label ?: "Starting", color = Amber, fontSize = 15.sp)
             Pair2("Running for", hm(min)); Pair2("Loop", if (l.mode == Mode.STRESS) "${l.loop} of ${l.config.repeats}" else "${l.loop}")
             Pair2("Battery", "${s.batC} °C"); Pair2("Power", if (s.ma > 0) "%.1f W".format(s.mv * s.ma / 1e6) else "Not reported")
-            LiveInstruments(l, now)
+            if (l.config.startC == 0) LiveInstruments(l, now)
+            else if (l.phase == null) Note("Resting until the phone is visible, thermal pressure is low and battery is at or below ${l.config.startC} C.")
             if (l.loopScores.size > 1) Pair2("Speed vs first loop", "${(l.loopScores.last() / l.loopScores.first() * 100).roundToInt()}%")
             if (s.plugged) Text("Unplug the charger: this run is now unranked", color = Amber, fontSize = 13.sp)
             OutlinedButton({ ask = true }) { Text(tr("Stop test","Detener prueba")) }
@@ -306,6 +319,7 @@ private fun checks(act: MainActivity): List<Ready> {
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.json(r, s).toByteArray()) } } }
     if (r.mode == Mode.RECHARGE) { RechargeResult(store, r, back); return }
     Page(r.title, back) {
+        if (r.config.startC > 0) PrecisionReport(r, base, store)
         Note("${device(r)} · ${r.header.optInt("storageGb")} GB · Android ${r.header.optString("android")}")
         Panel {
             Text(s.score?.let { "%,d".format(it) } ?: "No overall score", color = Ink, fontSize = if (s.score != null) 60.sp else 26.sp, fontWeight = FontWeight.Bold)

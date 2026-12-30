@@ -100,7 +100,11 @@ class RunService : Service() {
             else if (!stopping && Phase.VERIFY in cfg.phases) Native.learn()
             val loops = when (mode) { Mode.DRAIN -> Int.MAX_VALUE; Mode.STRESS -> cfg.repeats; Mode.QUICK -> 1; Mode.RECHARGE -> 0 }
             var loop = firstLoop
-            while (loop <= loops && !stopping) { runLoop(loop, cfg); loop++ }
+            while (loop <= loops && !stopping) {
+                if (cfg.startC > 0 && mode == Mode.STRESS && !prepareTrial(loop, cfg)) break
+                runLoop(loop, cfg)
+                loop++
+            }
             event("end", if (stopping && !targetReached) "stopped" else "finished")
         } catch (t: Throwable) {
             Log.e("Flatline", "Run failed", t)
@@ -145,6 +149,11 @@ class RunService : Service() {
                 live.value = live.value?.copy(sample = s)
                 if (charging) continue
                 val run = live.value ?: continue
+                if (run.config.startC > 0 && (s.level <= 15 || s.plugged)) {
+                    event("precision_abort", "Battery reserve or connected charger")
+                    stop()
+                    return
+                }
                 if (run.mode == Mode.DRAIN && run.config.stopAt > 0 && s.level <= run.config.stopAt) {
                     targetReached = true
                     event("target", s.level.toString())
@@ -174,9 +183,32 @@ class RunService : Service() {
     /** Blocks while the phone cools down, then re-arms the native kernels. */
     private fun awaitCool() { while (cooling && !stopping) Thread.sleep(250); if (!stopping) Native.cancel(false); if (stopping) Native.cancel(true) }
 
+    private fun prepareTrial(loop: Int, cfg: Config): Boolean {
+        live.value = live.value?.copy(phase = null, loop = loop)
+        val ready = now() + if (loop == 1) 0L else cfg.restSec * 1000L
+        val cpu = android.os.Process.getElapsedCpuTime()
+        val start = now()
+        while (!stopping) {
+            val s = live.value?.sample ?: return false
+            if (s.level <= 15 || s.plugged || now() > ready + 1800000L) {
+                event("precision_abort", "Battery reserve, charger or cooling timeout")
+                stop()
+                return false
+            }
+            if (now() >= ready && s.el >= ready && !cooling && s.batC > 0 && s.batC <= cfg.startC && s.thermal <= 1 && s.visible) {
+                val busyMs = android.os.Process.getElapsedCpuTime() - cpu
+                event("trial", "$loop|${s.batC}|$busyMs|${now()-start}")
+                return true
+            }
+            Thread.sleep(500)
+        }
+        return false
+    }
+
     private fun runLoop(loop: Int, cfg: Config) {
         val got = LinkedHashMap<Metric, Double>()
-        for (phase in Phase.entries.filter { it in cfg.phases }) {
+        val phases = Phase.entries.filter { it in cfg.phases }
+        for (phase in if (cfg.shuffle && cfg.startC > 0) phases.shuffled(kotlin.random.Random(loop)) else phases) {
             // A phase cut short by the heat cut-off is thrown away and measured again.
             while (!stopping) {
                 awaitCool(); if (stopping) return
