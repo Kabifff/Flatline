@@ -21,7 +21,7 @@ object Gpu {
 
     // The renderer can finish a frame after the service has started the next phase.
     // Each invocation owns its samples, even for consecutive runs of the same job.
-    internal class Phase(val job: Job, val height: Int, val width: Int = height * 16 / 9, val neon: Boolean = false) {
+    internal class Phase(val job: Job, val height: Int, val width: Int = height * 16 / 9, val neon: Boolean = false, val scene: Int = 0, val cap: Int = 60) {
         private val samples = ArrayList<Double>()
         private var window = 0.0
         private var count = 0
@@ -60,9 +60,9 @@ object Gpu {
     /** Set while a surface exists and the app is on screen. */
     @Volatile var view: GLSurfaceView? = null
     @Volatile var compileMs = 0L
-    fun start(j: Job, width: Int, neon: Boolean): Boolean {
+    fun start(j: Job, width: Int, neon: Boolean, scene: Int = 0, cap: Int = 60): Boolean {
         val v = view ?: return false
-        active = Phase(j, renderHeight, width, neon)
+        active = Phase(j, renderHeight, width, neon || scene > 0, scene, cap)
         v.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         return true
     }
@@ -74,7 +74,7 @@ object Gpu {
     }
 
     /** Frame rate including waiting, for the capped game test. */
-    fun paced(times: List<Double>): Double? = times.drop(times.size / 20).takeIf { it.size >= 3 }?.let { minOf(60.0, it.size / it.sum()) }
+    fun paced(times: List<Double>, cap: Int = 60): Double? = times.drop(times.size / 20).takeIf { it.size >= 3 }?.let { minOf(if(cap==0) Double.MAX_VALUE else cap.toDouble(), it.size / it.sum()) }
 
     /** Average fps, and the fps of the slowest 1% of frames. The first tenth is warm-up. */
     fun fps(times: List<Double>): Pair<Double, Double>? {
@@ -138,8 +138,13 @@ private class StressRenderer : GLSurfaceView.Renderer {
         val job = phase.job
         if (previous !== phase) {
             previous = phase
+            if (phase.neon && lastScene != phase.scene) {
+                if (skyline != 0) glDeleteProgram(skyline)
+                skyline = 0
+                lastScene = phase.scene
+            }
             if (phase.neon && skyline == 0 && job != Gpu.Job.COMPUTE) {
-                try { skyline = program(GL_VERTEX_SHADER to FULL_VS, GL_FRAGMENT_SHADER to SKYLINE) }
+                try { skyline = program(GL_VERTEX_SHADER to FULL_VS, GL_FRAGMENT_SHADER to (if (phase.scene == 0) SKYLINE else studioShader(phase.scene))) }
                 catch (e: Exception) { phase.fail(e.message ?: "Shader unavailable"); return }
             }
             frame = 0
@@ -168,7 +173,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
     /** One frame every 1/60 s, like a game with a frame cap. */
     private fun game(phase: Gpu.Phase) {
         // Aim slightly early and let vsync do the final alignment.
-        if (lastGame != 0L) { val wait = lastGame + 15_500_000L - System.nanoTime(); if (wait > 1_000_000L) Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt()) }
+        if (lastGame != 0L && phase.cap > 0) { val wait = lastGame + (if (phase.cap == 60) 15_500_000L else 1_000_000_000L / phase.cap - 1_000_000L) - System.nanoTime(); if (wait > 1_000_000L) Thread.sleep(wait / 1_000_000L, (wait % 1_000_000L).toInt()) }
         val start = System.nanoTime()
         scene(phase)
         if (!fence(phase)) return
@@ -198,6 +203,7 @@ private class StressRenderer : GLSurfaceView.Renderer {
         return false
     }
 
+    private var lastScene = -1
     private var skyline = 0
     private var fboW = 0
     private fun scene(phase: Gpu.Phase) {

@@ -83,9 +83,12 @@ internal val Good = Color(0xFF70F3B0)
             }
             drawRect(Brush.horizontalGradient(listOf(Bg.copy(.95f),Color.Transparent),endX=w*.78f))
         }
+        val prefs = Store(LocalContext.current).prefs
+        var ready by remember { mutableStateOf(!prefs.getBoolean("boot",false)) }
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(850); ready=true }
         Column(Modifier.padding(19.dp)) {
             Text("F L   /   " + BuildConfig.VERSION_NAME, color=laser, fontFamily=FontFamily.Monospace, fontSize=12.sp)
-            Text("Flatline", fontSize=38.sp, fontWeight=FontWeight.Black, color=Ink, letterSpacing=(-1).sp)
+            Text(if (ready) "Flatline" else "SYS / 01", fontSize=38.sp, fontWeight=FontWeight.Black, color=Ink, letterSpacing=(-1).sp)
             Spacer(Modifier.height(18.dp))
             Text(tr("PERFORMANCE LAB","LABORATORIO"), fontSize=11.sp, letterSpacing=2.sp, color=Amber, fontFamily=FontFamily.Monospace)
         }
@@ -99,5 +102,6 @@ internal val Good = Color(0xFF70F3B0)
             FilterChip(themeMode==name, { themeMode=name; store.prefs.edit().putString("theme",name).apply() }, {Text(name)})
         }
     }
+    ConsoleSettings(store)
     Toggle("Español · navegación / controls",spanish) { spanish=it; store.prefs.edit().putBoolean("spanish",it).apply() }
 }

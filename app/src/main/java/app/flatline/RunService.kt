@@ -264,7 +264,7 @@ class RunService : Service() {
                 val end = now() + ms
                 // Three threads busy about 40% of the time, like a game's logic, physics and audio.
                 val cpu = List(3) { k -> Thread { var x = 1.0 + k; while (now() < end && !halted()) { val t = System.nanoTime(); while (System.nanoTime() - t < 6_500_000L) repeat(500) { x = x * 1.0000001 + 1e-9 }; Thread.sleep(10) }; if (x == 0.0) Log.v("Flatline", "") }.apply { start() } }
-                val f = gpu(Gpu.Job.GAME, ms, cfg)?.let { Gpu.paced(it) }; cpu.forEach { it.join() }
+                val f = gpu(Gpu.Job.GAME, ms, cfg)?.let { Gpu.paced(it,cfg.cap) }; cpu.forEach { it.join() }
                 if (f == null) emptyMap() else mapOf(Metric.GAME_FPS to f)
             }
             Phase.PLAYBACK -> onVideo { s, stop -> Video.play(s, ms, stop) }?.let { mapOf(Metric.PLAY to it) }.orEmpty()
@@ -303,7 +303,7 @@ class RunService : Service() {
         Gpu.renderHeight = cfg.renderHeight
         val giveUp = now() + maxOf(2000, ms / 4); while (Gpu.view == null && now() < giveUp && !halted()) Thread.sleep(50)
         val v = Gpu.view ?: return null
-        if (!Gpu.start(job, cfg.renderWidth, cfg.neon)) return null
+        if (!Gpu.start(job, cfg.renderWidth, cfg.neon, cfg.scene, cfg.cap)) return null
         val end = now() + ms; while (now() < end && !halted() && Gpu.view === v) Thread.sleep(50)
         val phase = Gpu.active
         val f = Gpu.stop()

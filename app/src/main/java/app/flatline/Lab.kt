@@ -30,7 +30,14 @@ import kotlin.math.roundToInt
     }
     Choice("Stability loops",listOf(3,5,10,20,50,100),c.repeats) {set(c.copy(repeats=it))}
     Choice("Pause at battery °C",listOf(38,40,42,45,48,50),c.pauseAt) {set(c.copy(pauseAt=it))}
-    Toggle("Night Drive · custom OpenGL scene", c.neon) {set(c.copy(neon=it))}
+    Heading("OpenGL studio")
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        scenes.forEachIndexed { i,name ->
+            FilterChip(i==c.scene && !c.neon,{set(c.copy(scene=i,neon=false))},{Text(name)})
+        }
+    }
+    Choice("Game target fps (0 = display paced)",listOf(0,30,60,90,120),c.cap) { set(c.copy(cap=it)) }
+    Toggle("Night Drive · custom OpenGL scene", c.neon) {set(c.copy(neon=it,scene=0))}
     Heading(tr("Presets","Perfiles"))
     var name by remember { mutableStateOf("") }
     var presets by remember { mutableStateOf(store.prefs.all.keys.filter { it.startsWith("preset:") }.sorted()) }
@@ -154,6 +161,7 @@ private fun gpuClock(root:Boolean):String {
             Note("Optional root reads only the Qualcomm GPU clock while this screen is open. Requires an existing root manager.")
             Toggle("Root clock monitoring",root){ root=it }
         }
+        Console(store,sample,gpu)
         StandbyPanel(store,sample)
         SchedulePanel(act)
         DelayedQuick(act,store)
