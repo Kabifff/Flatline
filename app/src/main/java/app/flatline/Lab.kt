@@ -162,7 +162,9 @@ private fun gpuClock(root:Boolean):String {
             Toggle("Root clock monitoring",root){ root=it }
         }
         Console(store,sample,gpu)
+        GraphicsLab(act,store)
         HardwareTools(act,store,history)
+        RunInsights(history)
         StandbyPanel(store,sample)
         SchedulePanel(act)
         DelayedQuick(act,store)

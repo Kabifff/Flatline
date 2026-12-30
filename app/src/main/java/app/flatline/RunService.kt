@@ -91,6 +91,7 @@ class RunService : Service() {
 
             val firstLoop = (old?.measures?.maxOfOrNull { it.loop } ?: 0) + 1
             live.value = Live(id, mode, cfg, takeSample(), null, firstLoop, old?.samples?.firstOrNull()?.el ?: now(), emptyList())
+            runCatching { PulseWidget.refresh(this,live.value) }
             sampler = Thread({ sampleLoop() }, "sampler").apply { start() }
             if (mode == Mode.DRAIN && cfg.stopAt > 0 && live.value!!.sample.level <= cfg.stopAt) {
                 targetReached = true
@@ -102,7 +103,9 @@ class RunService : Service() {
             var loop = firstLoop
             while (loop <= loops && !stopping) {
                 if (cfg.startC > 0 && mode == Mode.STRESS && !prepareTrial(loop, cfg)) break
-                runLoop(loop, cfg)
+                val workload = if (cfg.sweep && mode == Mode.STRESS && cfg.startC == 0)
+                    cfg.copy(renderHeight=sweepHeight(loop),width=0) else cfg
+                runLoop(loop, workload)
                 loop++
             }
             event("end", if (stopping && !targetReached) "stopped" else "finished")
@@ -115,6 +118,7 @@ class RunService : Service() {
             runCatching { journal.close() }
             id?.let { i -> store.load(i)?.let { store.writeExport(it, store.summary(it)) }; finished.value = i }
             runCatching { getExternalFilesDir(null)?.resolve("live.json")?.delete() }
+            runCatching { PulseWidget.refresh(this,null) }
             live.value = null; if (wake.isHeld) wake.release()
             busy.set(false); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
         }
@@ -148,6 +152,7 @@ class RunService : Service() {
                 Thread.sleep(if (charging) 10_000 else if (level <= 3) 2000 else 5000)
                 val s = takeSample()
                 live.value = live.value?.copy(sample = s)
+                if (live.value?.config?.startC == 0) runCatching { PulseWidget.refresh(this,live.value) }
                 if (store.prefs.getBoolean("automation",false)) runCatching {
                     val dir = getExternalFilesDir(null) ?: return@runCatching
                     val l = live.value ?: return@runCatching
@@ -233,6 +238,7 @@ class RunService : Service() {
             }
         }
         if (stopping) return
+        if (cfg.startC > 0) event("trial_complete",loop.toString())
         val base = store.baseline(cfg.profile); val w = got.keys.sumOf { it.weight }
         if (w > 0) { val x = 1000 * exp(got.entries.sumOf { (m, v) -> ln(Scoring.ratio(m, v, base.values.getValue(m))) * m.weight } / w); live.value = live.value?.let { it.copy(loopScores = it.loopScores + x) } }
         // With nothing measurable (for example only GPU tests while in the background) don't spin.

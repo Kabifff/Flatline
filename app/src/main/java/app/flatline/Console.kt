@@ -79,3 +79,25 @@ import kotlin.math.*
         })
     }
 }
+
+internal fun sweepHeight(loop: Int) = listOf(540,720,1080,1440,2160)[(loop-1).coerceIn(0,4)]
+
+@Composable internal fun GraphicsLab(act: MainActivity,store: Store) {
+    var open by remember { mutableStateOf(false) }
+    Toggle("Graphics studio",open) { open=it }
+    if(!open) return
+    val custom = remember { store.config }
+    val gpu = custom.copy(phases=setOf(Phase.GPU_SCENE),startC=0,sweep=false)
+    Panel {
+        Heading(if(custom.neon) "Night Drive" else scenes[custom.scene])
+        Note("Choose a scene and target in Settings. These OpenGL runs are unranked. The display can limit game pacing.")
+        OutlinedButton({act.begin(Mode.QUICK,gpu)}) { Text("Preview  /  ${gpu.renderHeight}p") }
+        OutlinedButton({act.begin(Mode.QUICK,gpu.copy(profile=Profile.GAMING,phases=setOf(Phase.GAME)))}) {
+            Text("Game  /  "+if (gpu.cap==0) "display paced" else "${gpu.cap} fps")
+        }
+        OutlinedButton({act.begin(Mode.STRESS,gpu.copy(sweep=true,repeats=5,width=0))}) {
+            Text("Resolution sweep  /  540p to 2160p")
+        }
+        OutlinedButton({act.begin(Mode.STRESS,gpu)}) { Text("Endurance  /  ${gpu.repeats} loops") }
+    }
+}

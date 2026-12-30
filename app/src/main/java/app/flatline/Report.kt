@@ -9,7 +9,7 @@ object Report {
     private fun median(x: List<Double>) = x.sorted().let { if (it.size % 2 == 1) it[it.size / 2] else (it[it.size / 2 - 1] + it[it.size / 2]) / 2 }
 
     fun throttling(run: RunData, base: Baseline): List<String> {
-        if (run.mode == Mode.RECHARGE) return emptyList()
+        if (run.mode == Mode.RECHARGE || run.config.sweep) return emptyList()
         val scores = Scoring.loopIndex(run, base).toMap()
         // Compare like with like: leave out a last loop that the battery cut short.
         val full = run.measures.groupBy { it.loop }.mapValues { it.value.size }.let { n -> val most = n.values.maxOrNull() ?: 0; n.filter { it.value == most }.keys }

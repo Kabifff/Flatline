@@ -243,7 +243,7 @@ private fun checks(act: MainActivity): List<Ready> {
         }
         if (mode != Mode.RECHARGE && !config.isStandard) Note("Custom settings are on, so the result will be unranked.")
         Button({ if (mode == Mode.DRAIN) confirm = true else act.begin(mode, config) }, Modifier.fillMaxWidth().heightIn(min=54.dp),
-            enabled = mode != Mode.DRAIN || target == 0 || target < Probe(act).sample(0,true,false).level) { Text(if (spanish) "Iniciar prueba" else if (mode == Mode.DRAIN) "Start drain test" else "Start ${mode.label.lowercase()}", fontSize = 16.sp) }
+            enabled = mode != Mode.DRAIN || target == 0 || target < Probe(act).sample(0,true,false).level) { Text(if (mode == Mode.STRESS && precise) "Start precision test" else if (spanish) "Iniciar prueba" else if (mode == Mode.DRAIN) "Start drain test" else "Start ${mode.label.lowercase()}", fontSize = 16.sp) }
         if (act.cameraRefused.value) Note("The camera profile needs camera access. You can allow it in the phone's settings for Flatline.")
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.History) }) { Text(tr("History","Historial")) }; TextButton({ go(Screen.Board) }) { Text(tr("Leaderboard","Clasificación")) }; TextButton({ go(Screen.Phone) }) { Text(tr("Phone info","Dispositivo")) } }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { TextButton({ go(Screen.Update) }) { Text(tr("App updates","Actualizaciones")) }; TextButton({ go(Screen.Display) }) { Text(tr("Display test","Pantalla")) } }
@@ -283,7 +283,7 @@ private fun checks(act: MainActivity): List<Ready> {
             Pair2("Battery", "${s.batC} °C"); Pair2("Power", if (s.ma > 0) "%.1f W".format(s.mv * s.ma / 1e6) else "Not reported")
             if (l.config.startC == 0) LiveInstruments(l, now)
             else if (l.phase == null) Note("Resting until the phone is visible, thermal pressure is low and battery is at or below ${l.config.startC} C.")
-            if (l.loopScores.size > 1) Pair2("Speed vs first loop", "${(l.loopScores.last() / l.loopScores.first() * 100).roundToInt()}%")
+            if (!l.config.sweep && l.loopScores.size > 1) Pair2("Speed vs first loop", "${(l.loopScores.last() / l.loopScores.first() * 100).roundToInt()}%")
             if (s.plugged) Text("Unplug the charger: this run is now unranked", color = Amber, fontSize = 13.sp)
             OutlinedButton({ ask = true }) { Text(tr("Stop test","Detener prueba")) }
         }
@@ -319,6 +319,12 @@ private fun checks(act: MainActivity): List<Ready> {
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.json(r, s).toByteArray()) } } }
     if (r.mode == Mode.RECHARGE) { RechargeResult(store, r, back); return }
     Page(r.title, back) {
+        if (r.config.sweep) Panel {
+            Note("Resolution changes each loop. Speed differences include pixel count.")
+            r.measures.filter { it.metric == Metric.GPU_SCENE }.forEach {
+                Pair2("${sweepHeight(it.loop)}p","%.2f fps".format(it.value))
+            }
+        }
         if (r.config.startC > 0) PrecisionReport(r, base, store)
         Note("${device(r)} · ${r.header.optInt("storageGb")} GB · Android ${r.header.optString("android")}")
         Panel {
@@ -568,13 +574,27 @@ private fun checks(act: MainActivity): List<Ready> {
 }
 
 @Composable private fun DisplayTest(back: () -> Unit) {
-    val colors = listOf(Color.Red, Color.Green, Color.Blue, Color.White, Color.Black); var i by remember { mutableIntStateOf(0) }; var touches by remember { mutableStateOf(emptyList<Offset>()) }; var most by remember { mutableIntStateOf(0) }
+    val colors = listOf(Color.Red, Color.Green, Color.Blue, Color.White, Color.Black, Color(0xFF0D0D0D), Color(0xFF303030), Color.Gray, Color.Transparent); var i by remember { mutableIntStateOf(0) }; var touches by remember { mutableStateOf(emptyList<Offset>()) }; var most by remember { mutableIntStateOf(0) }
     BackHandler(onBack = back)
+    var firstTouch by remember { mutableLongStateOf(0L) }
+    var events by remember { mutableIntStateOf(0) }
+    var hz by remember { mutableIntStateOf(0) }
     val touchPage = i == colors.size
     Box(Modifier.fillMaxSize().background(if (touchPage) Bg else colors[i]).pointerInput(touchPage) {
-        if (!touchPage) detectTapGestures { i++ } else awaitEachGesture { do { val e = awaitPointerEvent(); touches = e.changes.filter { it.pressed }.map { it.position }; most = maxOf(most, touches.size) } while (touches.isNotEmpty()) }
+        if (!touchPage) detectTapGestures { i++ } else awaitEachGesture { events=0; do { val e = awaitPointerEvent()
+            val stamp=e.changes.first().uptimeMillis
+            if (firstTouch==0L || events==0) firstTouch=stamp
+            events++
+            if(stamp-firstTouch>=500) {
+                hz=((events-1)*1000L/(stamp-firstTouch)).toInt()
+                events=0
+            }
+            touches = e.changes.filter { it.pressed }.map { it.position }; most = maxOf(most, touches.size) } while (touches.isNotEmpty()) }
     }) {
-        if (touchPage) { Canvas(Modifier.fillMaxSize()) { touches.forEach { drawCircle(Amber, 36.dp.toPx(), it, style = Stroke(3.dp.toPx())) } }; Text("Put all your fingers on the screen. Most at once: $most", color = Ink, modifier = Modifier.safeDrawingPadding().padding(24.dp)) }
+        if (i == colors.lastIndex) Canvas(Modifier.fillMaxSize()) {
+            drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black,Color.White)))
+        }
+        if (touchPage) { Canvas(Modifier.fillMaxSize()) { touches.forEach { drawCircle(Amber, 36.dp.toPx(), it, style = Stroke(3.dp.toPx())) } }; Text("Put all your fingers on the screen. Most at once: $most. Move continuously for delivered event rate: $hz Hz.", color = Ink, modifier = Modifier.safeDrawingPadding().padding(24.dp)) }
         else if (i == 0) Text("Look for stuck or dead pixels. Tap for the next color.", color = Color.White, modifier = Modifier.safeDrawingPadding().padding(24.dp))
         if (touchPage) TextButton(back, Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(24.dp)) { Text("Done") }
     }

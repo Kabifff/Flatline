@@ -129,3 +129,47 @@ private suspend fun verifyBlocks(dir: File, mb: Int, disk: Boolean): String {
         }
     }
 }
+
+@Composable internal fun RunInsights(history:List<Pair<RunData,Summary>>) {
+    var expanded by remember { mutableStateOf(false) }
+    Toggle("Personal records and energy",expanded) { expanded=it }
+    if(!expanded)return
+    val rows=remember(history) {
+        history.filter { (r,s) -> !r.header.optBoolean("restored") && r.mode!=Mode.RECHARGE &&
+            r.header.optString("model")==Build.MODEL && r.header.optInt("scoreVersion")==SCORE_VERSION &&
+            !r.config.sweep && s.errors==0 && r.samples.none { it.plugged } }
+    }
+    Panel {
+        Heading("Personal bests")
+        val ranked=rows.filter { (run,s) -> run.mode==Mode.DRAIN && s.caveats.isEmpty() && s.score!=null }
+        if(ranked.isEmpty()) Note("Complete a ranked drain to set a record.")
+        ranked.groupBy { it.first.profile }.forEach { (p,items) ->
+            Pair2(p.label,items.maxOf { it.second.score ?: 0 }.toString())
+        }
+        if (ranked.isNotEmpty()) Note("★ First full drain")
+        if (ranked.any { (it.second.stability ?: 0.0)>=.95 }) Note("★ 95% stability")
+        if (ranked.map { it.first.profile }.distinct().size>=3) Note("★ Three profiles")
+    }
+    Panel {
+        Heading("Power by brightness")
+        var tariff by remember { mutableStateOf("") }
+        OutlinedTextField(tariff,{tariff=it.take(10)},label={Text("Local price per kWh")},singleLine=true)
+        Note("Latest eligible workload, grouped by requested brightness. Whole-device energy estimate excludes charger losses. Compare similar starting conditions.")
+        val eligible=rows.filter { (r,s) -> s.runtimeMin>=1 && s.energyWh>0 && s.performance!=null &&
+            s.coolingMin==0.0 && r.config.startC==0 && r.samples.drop(1).all { it.visible } }
+        val ref=eligible.firstOrNull()?.first
+        if(ref==null) Note("Need visible, unplugged runs of at least one minute with power readings.")
+        else {
+            Note(ref.title)
+            val matches=eligible.filter { (r,_) -> r.mode==ref.mode && r.config.copy(brightnessPct=1)==ref.config.copy(brightnessPct=1) }
+            matches.groupBy {it.first.config.brightnessPct}.toSortedMap().forEach { (pct,runs) ->
+                val watts=Diagnostics.median(runs.map { it.second.energyWh*60/it.second.runtimeMin })
+                val efficiency=Diagnostics.median(runs.map { (_,s) -> s.performance!!*s.runtimeMin/(60*s.energyWh) })
+                Pair2("$pct%  /  n=${runs.size}", "%.2f W  /  %.1f pts/W".format(watts,efficiency))
+                tariff.toDoubleOrNull()?.takeIf {it.isFinite() && it>0}?.let {
+                    Pair2("Cost per 100 hours","%.3f".format(it*watts/10))
+                }
+            }
+        }
+    }
+}

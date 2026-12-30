@@ -85,12 +85,12 @@ object Scoring {
         // Rates average arithmetically; latency averages directly in ns.
         val means = by.mapValues { it.value.average() }
         fun index(ms: Map<Metric, Double>) = geomean(ms.map { (m, v) -> ratio(m, v, base.values.getValue(m)) to m.weight })
-        val perf = index(means)
-        val stab = geomean(by.mapNotNull { (m, v) -> stability(v, m.lowerIsBetter)?.let { it to m.weight } })
+        val perf = if (run.config.sweep) null else index(means)
+        val stab = if (run.config.sweep) null else geomean(by.mapNotNull { (m, v) -> stability(v, m.lowerIsBetter)?.let { it to m.weight } })
         val runtime = t.activeMs / 60000.0
         val end = if (run.mode == Mode.DRAIN && out == Outcome.DRAINED && runtime > 0) runtime / base.runtimeMin else null
         val score = when {
-            perf == null -> null
+            perf == null || run.config.startC > 0 -> null
             run.mode == Mode.QUICK -> perf
             run.mode == Mode.STRESS -> stab?.let { perf.pow(.75) * (it / base.stability).pow(.25) }
             // Everyday profiles are mostly about how long the phone lasts; torture is mostly about speed.

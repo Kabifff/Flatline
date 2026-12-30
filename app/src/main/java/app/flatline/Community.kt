@@ -46,6 +46,7 @@ import com.google.zxing.qrcode.QRCodeWriter
     var query by remember {mutableStateOf("")}
     var verified by remember {mutableStateOf(false)}
     var selected by remember(profile) {mutableStateOf(emptyList<JSONObject>())}
+    var ranking by remember {mutableStateOf("score")}
     var group by remember {mutableStateOf("Model")}
     LaunchedEffect(profile) {
         try {rows=withContext(Dispatchers.IO){Leaderboard.community(profile)}}
@@ -59,6 +60,12 @@ import com.google.zxing.qrcode.QRCodeWriter
     Panel {
         Note("Top 500 opted-in results for ${profile.label}. Verification refers to the model. Hardware details are self-reported.")
         OutlinedTextField(query,{query=it},label={Text("Model, RAM, chip, firmware…")})
+        Note("Order and group medians within this sample")
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            listOf("score","performance","stability","endurance","minutes").forEach { key ->
+                FilterChip(ranking==key,{ranking=key},{Text(key)})
+            }
+        }
         Toggle("Verified model only",verified){verified=it}
         FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
             listOf("Model","Chip","RAM","Storage","Android","Firmware").forEach { key ->
@@ -76,15 +83,17 @@ import com.google.zxing.qrcode.QRCodeWriter
     }
     val filtered=results.filter {r -> (!verified || r.optInt("attested")==1) &&
         (listOf("Model","Chip","RAM","Storage","Android","Firmware").any {value(r,it).contains(query,true)} ||
-            Devices.find(r.optString("model"))?.name?.contains(query,true)==true) }
+            Devices.find(r.optString("model"))?.name?.contains(query,true)==true) && r.optDouble(ranking).isFinite() }
+        .sortedByDescending { it.getDouble(ranking) }
+    filtered.firstOrNull()?.let { Pair2("Best shared $ranking",it.optString("model")+" / "+it.optString(ranking)) }
     Heading("Community references")
     Panel {
-        Note("Median scores in this filtered sample. At least three submissions per group.")
+        Note("Median $ranking in this filtered sample. At least three submissions per group.")
         val groups=filtered.groupBy {value(it,group)}.filterValues {it.size>=3}.map { (key,list) ->
-            Triple(key,Diagnostics.median(list.map {it.getDouble("score")}),list.size)
+            Triple(key,Diagnostics.median(list.map {it.getDouble(ranking)}),list.size)
         }.sortedByDescending {it.second}
         if(groups.isEmpty()) Note("Insufficient sample")
-        groups.take(20).forEach{Pair2(it.first,"%.0f · n=%d".format(it.second,it.third))}
+        groups.take(20).forEach{Pair2(it.first,"%.2f · n=%d".format(it.second,it.third))}
     }
     if(selected.isNotEmpty()) {
         Heading("Side by side")
@@ -94,6 +103,12 @@ import com.google.zxing.qrcode.QRCodeWriter
                 Text(r.optString("model"),color=laser)
                 listOf("Chip","RAM","Storage","Android","Firmware").forEach {Note(value(r,it))}
                 Pair2("Score",r.optString("score"))
+                Pair2("Stability",r.optString("stability"))
+                var price by remember(r){mutableStateOf("")}
+                OutlinedTextField(price,{price=it.take(10)},label={Text("Local price")}, singleLine=true)
+                price.toDoubleOrNull()?.takeIf { it>0 && it.isFinite() }?.let {
+                    Pair2("Points / 100","%.1f".format(100*r.optDouble("score")/it))
+                }
                 Pair2("Performance",r.optString("performance"))
                 Pair2("Endurance",r.optString("endurance"))
                 Pair2("Percentile",r.optString("percentile")+"%")
@@ -106,7 +121,7 @@ import com.google.zxing.qrcode.QRCodeWriter
     Heading("Pick up to four results")
     filtered.take(limit).forEach { r ->
         FilterChip(r in selected, {selected=if(r in selected) selected-r else selected+r},
-            {Text("${r.optString("model")} · ${r.optInt("score")} · "+if(r.optInt("attested")==1)"Verified" else "Unverified")},
+            {Text("${r.optString("model")} · ${r.optString(ranking)} · "+if(r.optInt("attested")==1)"Verified" else "Unverified")},
             enabled=selected.size<4 || r in selected)
     }
     if(limit<filtered.size) TextButton({limit+=12}){Text("Show more")}

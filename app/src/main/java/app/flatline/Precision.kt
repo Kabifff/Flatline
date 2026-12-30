@@ -25,9 +25,10 @@ internal fun trialStats(scores: List<Double>): PrecisionStats? {
     val scores = Scoring.loopIndex(r,base).filter { (loop,_) ->
         val metrics = r.measures.filter { it.loop == loop && it.metric.weight > 0 }
         metrics.size == cfg.expected.size && metrics.map { it.metric }.toSet() == cfg.expected &&
+            r.events.any { it.kind == "trial_complete" && it.detail == loop.toString() } &&
             r.events.any { it.kind == "trial" && it.detail.substringBefore("|") == loop.toString() }
     }
-    val disturbed = r.samples.any { !it.visible || it.saver || it.plugged || it.cooling } ||
+    val disturbed = r.samples.drop(1).any { !it.visible || it.saver || it.plugged || it.cooling } ||
         r.events.any { it.kind in setOf("cooling","phase_failed","precision_abort","skipped","resumed") }
     Panel {
         Heading("Precision  /  ${scores.size} of ${cfg.repeats} matched")
@@ -47,10 +48,10 @@ internal fun trialStats(scores: List<Double>): PrecisionStats? {
             Pair2("Mean index", "%.1f".format(stats.mean))
             Pair2("Approx. 95% interval", "%.1f to %.1f".format(stats.mean-stats.radius, stats.mean+stats.radius))
             Note("Student t assumes independent trials. Heat drift can narrow the interval artificially.")
-            val reliable = !disturbed && scores.size == cfg.repeats && stats.unusual.isEmpty()
+            val reliable = !r.header.optBoolean("restored") && !disturbed && scores.size == cfg.repeats && stats.unusual.isEmpty()
             val grade = when { !reliable -> "Review"; stats.cv <= 2 -> "High"; stats.cv <= 5 -> "Moderate"; else -> "Low" }
             Pair2("Repeatability", "$grade  /  %.2f%% CV".format(stats.cv))
-            val key = "ref/" + cfg.toJson().toString() + "/" + Metric.entries.joinToString { base.values[it].toString() }
+            val key = "ref/" + SCORE_VERSION + "/" + r.header.optString("model") + "/" + cfg.toJson().toString() + "/" + Metric.entries.joinToString { base.values[it].toString() }
             var ref by remember(key) { mutableStateOf(store.prefs.getFloat(key,0f)) }
             if (ref > 0) Pair2("vs local reference", "%+.2f%%".format(100*(stats.mean/ref-1)))
             if (reliable && stats.cv <= 5) {

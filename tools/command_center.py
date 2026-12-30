@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import sqlite3
+from contextlib import closing
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,7 @@ def remote(serial, action):
             return "Stale reading or clock mismatch"
         return data
     if action == "collect":
-        with sqlite3.connect(HOME / "history.db", timeout=30) as db:
+        with closing(sqlite3.connect(HOME / "history.db", timeout=30)) as db:
             for name in adb("ls", ROOT + "results").splitlines():
                 if not re.fullmatch(r"run-[0-9]{1,16}\.json", name):
                     continue

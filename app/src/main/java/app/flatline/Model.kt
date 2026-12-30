@@ -44,6 +44,7 @@ data class Config(
     val shuffle: Boolean = false,
     val scene: Int = 0,
     val cap: Int = 60,
+    val sweep: Boolean = false,
 ) {
     val renderWidth get() = if (width > 0) width else renderHeight * 16 / 9
     val loopSeconds get() = phaseSec * (phases.size + if (Phase.BURN in phases) 1 else 0)
@@ -53,6 +54,7 @@ data class Config(
 
     fun toJson() = JSONObject().put("phaseSec", phaseSec).put("renderHeight", renderHeight).put("brightnessPct", brightnessPct)
         .put("stopAt", stopAt).put("pauseAt", pauseAt).put("repeats", repeats).put("width", width).put("neon", neon)
+        .apply { if (sweep) put("sweep",true) }
         .apply { if (scene != 0 || cap != 60) put("scene",scene).put("cap",cap) }
         .apply { if (startC > 0) put("startC", startC).put("restSec", restSec).put("shuffle", shuffle) }
         .put("threads", threads).put("profile", profile.name).put("phases", phases.sorted().joinToString(",") { it.name })
@@ -72,7 +74,7 @@ data class Config(
                 o.optInt("startC").takeIf { it in 25..37 } ?: 0,
                 o.optInt("restSec",60).coerceIn(0,1800), o.optBoolean("shuffle"),
                 o.optInt("scene").takeIf { it in scenes.indices } ?: 0,
-                o.optInt("cap",60).takeIf { it in listOf(0,30,60,90,120) } ?: 60,
+                o.optInt("cap",60).takeIf { it in listOf(0,30,60,90,120) } ?: 60, o.optBoolean("sweep"),
             )
         }
     }
@@ -134,7 +136,7 @@ class RunData(val header: JSONObject, val samples: List<Sample>, val measures: L
     val config: Config get() = Config.fromJson(header.optJSONObject("config") ?: JSONObject())
     val bootCount: Int get() = header.optInt("boot", -1)
     val profile: Profile get() = config.profile
-    val title: String get() = if (mode == Mode.DRAIN && config.stopAt > 0) "Drain to ${config.stopAt}% · ${profile.label}" else if (mode == Mode.DRAIN) "${mode.label} · ${profile.label}" else mode.label
+    val title: String get() = if (config.sweep) "Resolution sweep" else if (config.startC>0) "Precision" else if (mode == Mode.DRAIN && config.stopAt > 0) "Drain to ${config.stopAt}% · ${profile.label}" else if (mode == Mode.DRAIN) "${mode.label} · ${profile.label}" else mode.label
     val wall: Long get() = header.optLong("wall")
     val ended: String? get() = events.lastOrNull { it.kind == "end" }?.detail
 
