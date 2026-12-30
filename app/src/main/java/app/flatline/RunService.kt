@@ -114,6 +114,7 @@ class RunService : Service() {
             shutdown?.let { unregisterReceiver(it) }
             runCatching { journal.close() }
             id?.let { i -> store.load(i)?.let { store.writeExport(it, store.summary(it)) }; finished.value = i }
+            runCatching { getExternalFilesDir(null)?.resolve("live.json")?.delete() }
             live.value = null; if (wake.isHeld) wake.release()
             busy.set(false); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
         }
@@ -147,6 +148,15 @@ class RunService : Service() {
                 Thread.sleep(if (charging) 10_000 else if (level <= 3) 2000 else 5000)
                 val s = takeSample()
                 live.value = live.value?.copy(sample = s)
+                if (store.prefs.getBoolean("automation",false)) runCatching {
+                    val dir = getExternalFilesDir(null) ?: return@runCatching
+                    val l = live.value ?: return@runCatching
+                    val tmp = dir.resolve("live.tmp")
+                    tmp.writeText(JSONObject().put("id",l.id).put("phase",l.phase?.name ?: "Rest")
+                        .put("level",s.level).put("temp",s.batC).put("loop",l.loop)
+                        .put("index",l.loopScores.lastOrNull()).put("wall",System.currentTimeMillis()).toString())
+                    tmp.renameTo(dir.resolve("live.json"))
+                }
                 if (charging) continue
                 val run = live.value ?: continue
                 if (run.config.startC > 0 && (s.level <= 15 || s.plugged)) {

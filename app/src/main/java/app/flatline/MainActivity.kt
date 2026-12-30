@@ -46,11 +46,18 @@ class MainActivity : ComponentActivity() {
     private fun handle(i: Intent) {
         if (i.action == Updates.OPEN) openUpdates.value = true
         i.getStringExtra("open")?.takeIf { it.matches(Regex("run-[0-9]{1,16}")) }?.let { openRun.value = it }
+        if (i.action == "app.flatline.STOP" && Store(this).prefs.getBoolean("automation",false)) {
+            autoRun = null
+            if (RunService.live.value != null) RunService.stop()
+        }
         if (i.action == "app.flatline.RUN" && Store(this).prefs.getBoolean("automation", false)) {
             val mode = Mode.entries.find { it.name.equals(i.getStringExtra("mode"), true) } ?: Mode.QUICK
             val d = Config.standard(Profile.entries.find { it.name.equals(i.getStringExtra("profile"), true) } ?: Profile.TORTURE)
             autoRun = mode to Config.fromJson(JSONObject().put("profile", d.profile.name).put("phaseSec", i.getIntExtra("phaseSec", d.phaseSec)).put("renderHeight", i.getIntExtra("renderHeight", d.renderHeight))
                 .put("pauseAt", i.getIntExtra("pauseAt", 50)).put("stopAt", i.getIntExtra("stopAt", 0)).put("repeats", i.getIntExtra("repeats", 20))
+                .put("startC", if(mode==Mode.STRESS) i.getIntExtra("startC",0) else 0)
+                .put("restSec", i.getIntExtra("restSec",60)).put("shuffle",i.getBooleanExtra("shuffle",false))
+                .put("scene", i.getIntExtra("scene",0)).put("cap", i.getIntExtra("cap",60))
                 .put("width", i.getIntExtra("width",0)).put("neon", i.getBooleanExtra("neon", false)).put("brightnessPct", i.getIntExtra("brightnessPct", d.brightnessPct)).put("threads", i.getIntExtra("threads", d.threads)).put("phases", i.getStringExtra("phases") ?: ""))
         }
         i.action = Intent.ACTION_MAIN // never repeat an automated start when the activity is recreated
