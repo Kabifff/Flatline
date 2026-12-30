@@ -33,6 +33,8 @@ The preview includes the 0.3 updater. The public download below tracks the lates
 | **Result** | Frame pacing, diagnostics, performance per watt, test log and PDF/HTML reports |
 | **Leaderboard** | Find a phone by model. On an updated server, opt into public summaries and compare four results. |
 
+Explore [Precision Mode, graphics studio and the desktop console](docs/precision.md) in the 0.5.0 development build. The download below follows the latest published release.
+
 Read the [measurement guide](docs/methodology.md) before comparing devices.
 
 ## 📲 Download
@@ -158,7 +160,9 @@ No feature is behind a payment.
 
 > [!CAUTION]
 > The test pauses if the battery reaches 50 °C or Android reports a critical heat state, and continues below 46 °C.
-> The app contacts the leaderboard and GitHub for updates. The camera is used only for the camera profile.
+> The app contacts GitHub for updates and the leaderboard for comparisons or optional Wi-Fi timing.
+> The optional GPS timer requests precise location. Coordinates stay on the phone and are discarded.
+> The camera is used only for the camera profile.
 > Storage tests write about 80 MB per loop plus a small database, so a whole drain writes a few GB.
 > Full drains wear a battery slightly; don't run them daily.
 

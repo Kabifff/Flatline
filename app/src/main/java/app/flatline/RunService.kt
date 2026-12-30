@@ -63,7 +63,7 @@ class RunService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         channel(this, "run", "Test in progress", NotificationManager.IMPORTANCE_LOW)
         val charging = intent?.getStringExtra("mode") == Mode.RECHARGE.name
-        val note = Notification.Builder(this, "run").setSmallIcon(R.drawable.ic_stat).setContentTitle(if (charging) "Recording the recharge" else "Stress test running").setContentText(if (charging) "Keep the charger connected. You can use the phone" else "Keep the app open and unplugged")
+        val note = Notification.Builder(this, "run").setOnlyAlertOnce(true).setSmallIcon(R.drawable.ic_stat).setContentTitle(if (charging) "Recording the recharge" else "Stress test running").setContentText(if (charging) "Keep the charger connected. You can use the phone" else "Keep the app open and unplugged")
             .setOngoing(true).setContentIntent(openApp(this)).build()
         ServiceCompat.startForeground(this, NOTE_ID, note, if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
         if (intent == null) { stopSelf(); return START_NOT_STICKY }
@@ -152,7 +152,17 @@ class RunService : Service() {
                 Thread.sleep(if (charging) 10_000 else if (level <= 3) 2000 else 5000)
                 val s = takeSample()
                 live.value = live.value?.copy(sample = s)
-                if (live.value?.config?.startC == 0) runCatching { PulseWidget.refresh(this,live.value) }
+                if (live.value?.config?.startC == 0) runCatching {
+                    val l=live.value ?: return@runCatching
+                    PulseWidget.refresh(this,l)
+                    if(store.prefs.getBoolean("mirror",false) && l.mode!=Mode.RECHARGE) {
+                        val note=Notification.Builder(this,"run").setSmallIcon(R.drawable.ic_stat)
+                            .setContentTitle("Flatline / Loop ${l.loop}").setOnlyAlertOnce(true)
+                            .setContentText("${l.phase?.label ?: l.mode.label}  ${s.level}%  ${s.batC} C")
+                            .setContentIntent(openApp(this)).setOngoing(true).build()
+                        getSystemService(NotificationManager::class.java).notify(NOTE_ID,note)
+                    }
+                }
                 if (store.prefs.getBoolean("automation",false)) runCatching {
                     val dir = getExternalFilesDir(null) ?: return@runCatching
                     val l = live.value ?: return@runCatching

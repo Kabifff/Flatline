@@ -16,6 +16,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    val floating = mutableStateOf(false)
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode:Boolean, newConfig:android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating.value=isInPictureInPictureMode
+    }
+
     val openUpdates = mutableStateOf(false)
     val openRun = mutableStateOf<String?>(null)
     var surface: StressSurface? = null

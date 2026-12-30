@@ -17,6 +17,15 @@ def remote(serial, action):
     def adb(*args):
         return subprocess.run(["adb", "-s", serial, "shell", *args], timeout=20,
                               capture_output=True, check=True, encoding="utf-8").stdout
+    if action == "throughput":
+        # Fixed-length, device-to-host transfer over the existing authorized ADB transport.
+        started = time.monotonic()
+        data = subprocess.run(["adb", "-s", serial, "exec-out", "head", "-c", "4194304", "/dev/zero"],
+                              capture_output=True, check=True, timeout=30).stdout
+        seconds = time.monotonic() - started
+        if len(data) != 4194304:
+            return "Short transfer"
+        return f"ADB downstream {len(data)*8/seconds/1e6:.1f} Mbit/s including startup"
     if action == "watch":
         data = json.loads(adb("cat", ROOT + "live.json"))
         if abs(time.time() - data["wall"]/1000) > 30:
@@ -58,7 +67,7 @@ def report(db):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["quick", "precision", "stop", "watch", "collect"])
+    parser.add_argument("action", choices=["quick", "precision", "stop", "watch", "collect", "throughput"])
     parser.add_argument("devices", nargs="+", help="authorized serials from adb devices")
     args = parser.parse_args()
     HOME.mkdir(mode=0o700, exist_ok=True)

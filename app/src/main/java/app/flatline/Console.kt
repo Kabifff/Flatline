@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
 @Composable internal fun ConsoleSettings(store: Store) {
-    listOf("scope" to "Live gauges and scope","heat" to "Heat reactive instruments",
+    listOf("mirror" to "Live notification for paired watches","scope" to "Live gauges and scope","heat" to "Heat reactive instruments",
         "boot" to "Startup sequence","click" to "Panel sound","touch" to "Panel haptics").forEach { (key,label) ->
         var enabled by remember { mutableStateOf(store.prefs.getBoolean(key,key=="scope" || key=="heat")) }
         Toggle(label,enabled) { enabled=it; store.prefs.edit().putBoolean(key,it).apply() }

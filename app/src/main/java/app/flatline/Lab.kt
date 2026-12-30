@@ -45,7 +45,7 @@ import kotlin.math.roundToInt
         mapOf("CPU" to setOf(Phase.CPU_SINGLE,Phase.CPU_MULTI), "Vulkan" to setOf(Phase.VULKAN),
             "Ray tracing" to setOf(Phase.RAYS), "Gaming" to setOf(Phase.GAME),
             "Night Drive" to setOf(Phase.GPU_SCENE), "Full suite" to Profile.TORTURE.phases).forEach { (title, tests) ->
-            OutlinedButton({ set(c.copy(phases=tests,neon=title=="Night Drive")) }) { Text(title) }
+            OutlinedButton({ set(c.copy(phases=tests,neon=title=="Night Drive",scene=0)) }) { Text(title) }
         }
     }
     Note("Choose Quick for a single pass or Stability for repeated loops. Custom runs are unranked.")
@@ -56,6 +56,7 @@ import kotlin.math.roundToInt
         presets=(presets+key).distinct().sorted()
         name=""
     },enabled=name.isNotBlank()) {Text("Save current settings")}
+    PresetExchange(c,set)
     presets.forEach { key ->
         Row {
             TextButton({set(Config.fromJson(JSONObject(store.prefs.getString(key,null)!!)))}) {Text(key.removePrefix("preset:"))}
@@ -162,8 +163,18 @@ private fun gpuClock(root:Boolean):String {
             Toggle("Root clock monitoring",root){ root=it }
         }
         Console(store,sample,gpu)
+        if(act.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            var blocked by remember {mutableStateOf(false)}
+            OutlinedButton({
+                blocked= !runCatching { act.enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(android.util.Rational(16,9)).build()) }.getOrDefault(false)
+            }) {Text("Float hardware monitor")}
+            if(blocked) Note("Picture-in-picture is unavailable. Check the system settings for Flatline.")
+        }
         GraphicsLab(act,store)
+        InferenceTools(act)
         HardwareTools(act,store,history)
+        SignalLab(act)
         RunInsights(history)
         StandbyPanel(store,sample)
         SchedulePanel(act)
@@ -238,4 +249,47 @@ private fun gpuClock(root:Boolean):String {
         }; TextButton({am.cancel(pi);message="Cancelled"}){Text("Cancel")} }
         if(message.isNotEmpty()) Note(message)
     }
+}
+
+@Composable internal fun FloatingPanel(act:MainActivity) {
+    val probe=remember {Probe(act)}
+    var s by remember {mutableStateOf(probe.sample(0,true,false))}
+    LaunchedEffect(Unit) {
+        while(isActive) {
+            delay(2000)
+            s=withContext(Dispatchers.IO){probe.sample(SystemClock.elapsedRealtime(),true,false)}
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Bg).padding(8.dp),verticalArrangement=Arrangement.Center) {
+        Text("FL  /  ${s.level}%   ${s.batC} °C",color=if(s.batC>=40) sunset else laser)
+        Text(if(s.mhz>0) "${s.mhz} MHz" else "Clock unavailable",color=Ink)
+        if(s.ma>0)Text("%.2f W".format(s.mv*s.ma/1e6),color=Dim)
+    }
+}
+
+@Composable internal fun PresetExchange(c:Config,set:(Config)->Unit) {
+    val ctx=LocalContext.current
+    var text by remember { mutableStateOf("") }
+    var expanded by remember { mutableStateOf(false) }
+    TextButton({expanded=!expanded}) { Text("Exchange community presets") }
+    if(!expanded)return
+    OutlinedButton({
+        val intent=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"Flatline/1 "+c.toJson())
+        ctx.startActivity(Intent.createChooser(intent,"Share test settings"))
+    }){Text("Share settings")}
+    OutlinedTextField(text,{text=it.take(2048)},label={Text("Paste Flatline/1 preset")},maxLines=4)
+    val parsed=remember(text) {
+        if(!text.startsWith("Flatline/1 ")) null else runCatching {
+            val json=JSONObject(text.removePrefix("Flatline/1 "))
+            val cfg=Config.fromJson(json)
+            require(json.getString("phases")==cfg.phases.sorted().joinToString(","){it.name})
+            require(cfg.profile==Profile.TORTURE && cfg.startC==0 && !cfg.sweep)
+            cfg.copy(stopAt=0,pauseAt=minOf(c.pauseAt,cfg.pauseAt))
+        }.getOrNull()
+    }
+    if(parsed!=null) {
+        Note(parsed.phases.joinToString { it.label })
+        Note("${parsed.phaseSec} s per phase  /  ${parsed.repeats} loops  /  ${parsed.renderHeight}p  /  brightness ${parsed.brightnessPct}%")
+        OutlinedButton({set(parsed); text="";expanded=false}){Text("Apply without starting")}
+    } else if(text.isNotBlank()) Note("Invalid or unsupported preset")
 }

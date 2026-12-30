@@ -63,7 +63,8 @@ internal fun device(r: RunData) = r.header.optString("device")
     MaterialTheme(colorScheme = palette()) {
         Surface(Modifier.fillMaxSize(), color = Bg) {
             val l = live
-            if (l?.mode == Mode.RECHARGE) RechargeScreen(l) else if (l != null) RunScreen(act, l) else when (val s = screen) {
+            if (act.floating.value && l==null) FloatingPanel(act)
+            else if (l?.mode == Mode.RECHARGE) RechargeScreen(l) else if (l != null) RunScreen(act, l) else when (val s = screen) {
                 Screen.Home -> Home(act, store) { screen = it }
                 is Screen.Result -> ResultScreen(act, store, s.id) { screen = Screen.Home }
                 Screen.Custom -> CustomScreen(store, { screen = Screen.Update }) { screen = Screen.Home }
@@ -217,8 +218,9 @@ private fun checks(act: MainActivity): List<Ready> {
             if (precise) {
                 Note("Reference setup  /  1. Choose your normal workload. 2. Unplug, turn off battery saver and close other apps. 3. Run the trials and save a stable mean from Results.")
                 OutlinedButton({ trial=stored.copy(startC=33,repeats=5,restSec=300,shuffle=false) }) { Text("Use reference settings") }
+                OutlinedButton({ trial=stored.copy(startC=32,repeats=10,restSec=1800,pauseAt=minOf(42,stored.pauseAt)) }) { Text("Long session / 30 min rests") }
                 Choice("Repetitions", listOf(3,5,10), trial.repeats) { trial = trial.copy(repeats = it) }
-                Choice("Maximum starting battery temperature (C)", listOf(28,30,33,35,37), trial.startC) { trial = trial.copy(startC = it) }
+                Choice("Maximum starting battery temperature (C)", listOf(28,30,32,33,35,37), trial.startC) { trial = trial.copy(startC = it) }
                 Choice("Minimum rest (seconds)", listOf(0,60,300,900,1800), trial.restSec) { trial = trial.copy(restSec = it) }
                 Toggle("Shuffle phases per loop", trial.shuffle) { trial = trial.copy(shuffle = it) }
                 Note("Unranked. Stay unplugged and keep Flatline visible. Stops at 15% or after 30 extra minutes waiting for cool conditions.")
