@@ -24,6 +24,12 @@ async function submit(req, env) {
     if (!await verify(who.spki, "1.2.840.10045.4.3.2", unb64(b.signature), data)) throw new Error("The result was changed after it was signed");
     d = JSON.parse(new TextDecoder().decode(data)); if (who.model !== null && who.model !== d.model) throw new Error("The phone model does not match"); s = score(d);
   } catch (e) { throw e instanceof Refused ? e : new Refused(e instanceof SyntaxError || e instanceof TypeError || e.name === "InvalidCharacterError" || e.name === "DataError" ? "Malformed request" : e.message); }
+  if (d.publicSummary === true) {
+    if (d.pilot !== undefined && (typeof d.pilot !== "string" || !/^[0-9a-f]{12}$/.test(d.pilot))) throw new Refused("Invalid pilot code");
+    if (d.region !== undefined && !["Africa","Asia","Europe","North America","South America","Oceania"].includes(d.region)) throw new Refused("Invalid region");
+    if (d.maker !== undefined && (typeof d.maker !== "string" || d.maker.length > 60)) throw new Refused("Invalid manufacturer");
+    if (d.meanW !== undefined && (!Number.isFinite(d.meanW) || d.meanW <= 0 || d.meanW > 100)) throw new Refused("Invalid power");
+  }
   if (d.publicSummary === true && (typeof d.soc !== "string" || d.soc.length > 100 || !Number.isInteger(d.ramMb) || d.ramMb < 0 || d.ramMb > 1048576)) throw new Refused("Invalid hardware details");
   const day = new Date(now).toISOString().slice(0, 10), q = await env.DB.prepare("INSERT INTO quota VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1 RETURNING n").bind(hex(await sha(new TextEncoder().encode(day + who.issuer))), day).first();
   if (q.n > 20) throw new Refused("Too many submissions today", 429);

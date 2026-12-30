@@ -26,6 +26,23 @@ class CoreTest {
     private fun run(l: List<JSONObject>) = RunData.parse(l)!!
     private fun score(l: List<JSONObject>, boot: Int = 8) = Scoring.summarize(run(l), boot, Baseline.provisional(Profile.TORTURE))
 
+    @Test fun publicFieldsRequireConsent() {
+        val rows=drain()
+        val r=run(rows)
+        val s=score(rows)
+        val fields=PublicDetails("012345abcdef","Europe",true)
+        val ordinary=Leaderboard.payload(r,s,false,fields)
+        val basic=Leaderboard.payload(r,s,true)
+        for(key in listOf("pilot","region","meanW","maker")) {
+            assertFalse(ordinary.has(key))
+            assertFalse(basic.has(key))
+        }
+        val shared=Leaderboard.payload(r,s,true,fields)
+        assertEquals("Europe",shared.getString("region"))
+        assertEquals("012345abcdef",shared.getString("pilot"))
+        assertTrue(shared.getDouble("meanW")>0)
+    }
+
     @Test fun tornFinalLineIsDropped() {
         val f = File.createTempFile("run", ".log")
         Journal(f).use { j -> j.write(header()); j.write(sample(1, 3)); j.write(sample(2, 1)) }

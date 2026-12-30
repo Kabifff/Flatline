@@ -1,7 +1,9 @@
 // Opt-in summary fields only. Never return journals, attestation data, or the full payload.
 const fields = `run,model,model_attested AS attested,storage_gb AS storage,android,build,day,score,performance,
  endurance,stability,runtime_min AS minutes,json_extract(payload,'$.soc') AS chip,
- json_extract(payload,'$.ramMb') AS ram`;
+ json_extract(payload,'$.ramMb') AS ram,
+ json_extract(payload,'$.pilot') AS pilot, json_extract(payload,'$.region') AS region,
+ json_extract(payload,'$.maker') AS maker, json_extract(payload,'$.meanW') AS meanW`;
 const visible = "json_type(payload,'$.publicSummary') = 'true'";
 export async function community(db, profile, version, id = null) {
   const query = `WITH public AS (SELECT ${fields} FROM results WHERE profile=? AND score_version=? AND ${visible}),

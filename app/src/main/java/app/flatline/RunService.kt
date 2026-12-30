@@ -128,7 +128,7 @@ class RunService : Service() {
         val gb = Probe.storageGb(this)
         return JSONObject().put("t", "start").put("id", id).put("mode", mode.name).put("config", cfg.toJson()).put("boot", store.bootCount)
             .put("wall", System.currentTimeMillis()).put("el", now()).put("app", packageManager.getPackageInfo(packageName, 0).versionName)
-            .put("scoreVersion", SCORE_VERSION).put("model", Build.MODEL).put("device", Devices.find(Build.MODEL)?.name ?: "${Build.MANUFACTURER} ${Build.MODEL}").put("storageGb", gb)
+            .put("scoreVersion", SCORE_VERSION).put("model", Build.MODEL).put("maker",Build.MANUFACTURER).put("device", Devices.find(Build.MODEL)?.name ?: "${Build.MANUFACTURER} ${Build.MODEL}").put("storageGb", gb)
             .put("target", Devices.isTarget(Build.MODEL, gb)).put("android", Build.VERSION.RELEASE).put("build", Build.DISPLAY)
             .put("ramMb", android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem / 1048576)
             .put("soc", if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else Build.HARDWARE).put("emulator", Store.isEmulator)

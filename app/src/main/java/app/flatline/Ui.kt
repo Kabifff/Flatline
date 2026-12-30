@@ -419,16 +419,18 @@ private fun checks(act: MainActivity): List<Ready> {
 @Composable private fun SubmitPanel(r: RunData, s: Summary) {
     var share by remember(r) { mutableStateOf(false) }
     val prefs = Store(LocalContext.current).prefs
+    var details by remember(r){mutableStateOf(PublicDetails())}
     var link by remember(r) { mutableStateOf(prefs.getString("link:"+r.id,null)) }
     var show by remember { mutableStateOf(false) }; var state by remember(r) { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; val scope = rememberCoroutineScope()
     Panel {
         link?.let { PublicLink(it) }
         if (!busy && link == null) Toggle("Share a searchable result link",share){share=it}
+        if (share && link==null && !busy) PublicOptions(prefs,details){details=it}
         if (share) Note("Anyone can see this score, model verification, chipset, RAM, storage, Android build, date and runtime. Public links are permanent.")
         Text("Public leaderboard", color = Ink, fontWeight = FontWeight.SemiBold)
         Note("Sends this result to ${Uri.parse(Leaderboard.url).host}: model, storage, Android build, date, measurements, and battery level, power and temperature over time. No name, account or serial number. Your phone's security chip signs it to prove it is real.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ busy = true; scope.launch { state = withContext(Dispatchers.IO) { runCatching { "Submitted. Score on the leaderboard: %,d".format(Leaderboard.submit(r, s,share).also {
+            Button({ busy = true; scope.launch { state = withContext(Dispatchers.IO) { runCatching { "Submitted. Score on the leaderboard: %,d".format(Leaderboard.submit(r, s,share,details).also {
                     if(share) {
                         val u="${Leaderboard.url}/result/${Leaderboard.payload(r,s).getString("run")}?profile=${r.profile.name}"
                         prefs.edit().putString("link:"+r.id,u).apply()
@@ -439,7 +441,7 @@ private fun checks(act: MainActivity): List<Ready> {
         }
         state?.let { Note(it) }
     }
-    if (show) AlertDialog({ show = false }, { TextButton({ show = false }) { Text(tr("Close","Cerrar")) } }, title = { Text("What is sent") }, text = { Text(remember { Leaderboard.payload(r, s,share).toString(1).take(20_000) }, Modifier.verticalScroll(rememberScrollState()), fontSize = 11.sp) })
+    if (show) AlertDialog({ show = false }, { TextButton({ show = false }) { Text(tr("Close","Cerrar")) } }, title = { Text("What is sent") }, text = { Text(remember { Leaderboard.payload(r, s,share,details).toString(1).take(20_000) }, Modifier.verticalScroll(rememberScrollState()), fontSize = 11.sp) })
 }
 
 @Composable private fun RechargeResult(store: Store, r: RunData, back: () -> Unit) {

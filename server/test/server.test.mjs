@@ -31,12 +31,15 @@ test("ranks by median", async () => {
   assert.equal((await (await fetch(at + "/v1/models?profile=GAMING")).json()).models.length, 0); assert.equal((await fetch(at + "/v1/models?profile=__proto__")).status, 400); const h = await (await fetch(at + "/")).text(); assert.match(h, /Galaxy S26 Ultra · 512 GB/); assert.equal((await fetch(at + "/x")).status, 404);
 });
 test("only explicitly shared summaries have public pages", async () => {
-  const details = Object.assign(run(14), {publicSummary:true,soc:"Example",ramMb:12000});
+  const details = Object.assign(run(14), {publicSummary:true,soc:"Example",ramMb:12000,region:"Europe",pilot:"012345abcdef",maker:"Test",meanW:5.5});
   assert.equal((await send(details))[0],201);
   const list = await (await fetch(at+"/v1/community")).json();
   assert.equal(list.results.length,1);
   assert.equal(list.results[0].percentile,100);
   assert.equal(list.results[0].chip,"Example");
+  assert.equal(list.results[0].pilot,"012345abcdef");
+  assert.equal(list.results[0].region,"Europe");
+  assert.equal(list.results[0].meanW,5.5);
   assert.ok(!("payload" in list.results[0]));
   assert.equal((await fetch(at+"/result/"+run(1).run)).status,404);
   assert.equal((await fetch(at+"/result/"+details.run)).status,200);

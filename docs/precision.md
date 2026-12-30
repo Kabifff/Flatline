@@ -25,6 +25,10 @@ Flatline flags deviations above 3.5 × 1.4826 × median absolute deviation from 
 - **Personal records and energy** compares observed whole-device power and performance by requested brightness. Price and tariff calculations use your own inputs. Community sorting is limited to the existing opted-in sample. Presets can be shared as text, inspected and applied without starting a test.
 - **Local backup** offers encrypted manual transfer using the Android document picker. Use a unique passphrase and keep it separately. The FLATZIP1 envelope uses platform PBKDF2-HMAC-SHA256 (600,000 iterations), a random 16-byte salt and AES-256-GCM with a 12-byte random IV. Encrypted archives must fit within 8 MiB including the authentication tag. Existing ZIP backups remain readable. Restored results remain unranked.
 
+## Sharing
+
+Public sharing is off by default. When submitting an eligible result, you may separately attach a persistent random pilot code, manually select a broad region and share the manufacturer and estimated average watts. The public code links submissions and does not authenticate a person. Flatline never derives a region from location services. These new filters require the updated server. Grouped JSON exports contain only the chosen grouping, counts and medians for groups of at least three submissions. Pilot groups cannot be exported.
+
 ## Desktop console
 
 Use Python 3.10+ and Android platform tools on Windows, Linux or macOS. Pair the phone through Android debugging first. Enable **Settings → Allow adb automation** only while needed. Other apps on the phone may also issue start/stop intents while enabled. Use wireless debugging for unplugged precision runs. The console never discovers or pairs devices.
