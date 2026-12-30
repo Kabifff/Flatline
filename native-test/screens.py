@@ -1,4 +1,4 @@
-"""Smoke test on an empty Android emulator. No benchmarking, accounts or network."""
+"""Smoke test on an empty Android emulator. Includes a short CPU-only precision test."""
 from pathlib import Path
 import re
 import subprocess
@@ -39,3 +39,48 @@ capture("AMOLED", "settings", True)
 capture("Neon", "amoled")
 adb("shell", "input", "keyevent", "4")
 capture("Lab", "home-black")
+
+
+def find_on_page(label, name, tap=False):
+    for attempt in range(10):
+        try:
+            capture(label, name, tap)
+            return
+        except RuntimeError:
+            if attempt == 9:
+                raise
+            adb("shell", "input", "swipe", "530", "1940", "530", "900", "440")
+
+
+capture("Stability loop", "mode", True)
+find_on_page("Precision Mode", "precision", True)
+find_on_page("Use reference settings", "setup")
+adb("shell", "am", "force-stop", "app.flatline")
+adb("shell", "am", "start", "-W", "-n", "app.flatline/.MainActivity")
+capture("Settings", "fresh", True)
+find_on_page("Allow adb automation", "automation", True)
+time.sleep(1)
+adb("shell", "am", "force-stop", "app.flatline")
+# Only on the disposable emulator guarded above. No simulated readings enter a ranking.
+adb("shell", "dumpsys", "battery", "unplug")
+try:
+    adb("shell", "am", "start", "-W", "-n", "app.flatline/.MainActivity",
+        "-a", "app.flatline.RUN", "--es", "mode", "STRESS", "--es", "phases", "CPU_SINGLE",
+        "--ei", "phaseSec", "3", "--ei", "repeats", "3", "--ei", "startC", "37", "--ei", "restSec", "0")
+    import json
+    for _ in range(45):
+        time.sleep(2)
+        try:
+            raw = adb("shell", "cat", "/sdcard/Android/data/app.flatline/files/results/run-*.json")
+            result = json.loads(raw)
+            assert result["precision"]["matchedLoops"] == [1, 2, 3]
+            assert result["score"] is None and not result["ranked"]
+            capture("Precision", "precision-result")
+            break
+        except (subprocess.CalledProcessError, ValueError):
+            pass
+    else:
+        (out / "timeout.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        raise RuntimeError("No precision result")
+finally:
+    adb("shell", "dumpsys", "battery", "reset")
