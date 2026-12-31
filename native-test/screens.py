@@ -52,7 +52,6 @@ def find_on_page(label, name, tap=False):
             adb("shell", "input", "swipe", "530", "1940", "530", "900", "440")
 
 
-capture("Stability loop", "mode", True)
 find_on_page("Precision Mode", "precision", True)
 find_on_page("Use reference settings", "setup")
 adb("shell", "am", "force-stop", "app.flatline")

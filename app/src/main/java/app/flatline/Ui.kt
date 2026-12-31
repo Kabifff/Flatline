@@ -202,20 +202,32 @@ private fun checks(act: MainActivity): List<Ready> {
         }
         Panel {
             Mode.entries.forEach { m ->
-                Row(Modifier.fillMaxWidth().selectable(m == mode, role = Role.RadioButton) { mode = m }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(m == mode, null); Column(Modifier.padding(start = 12.dp)) { Text(if (spanish) listOf("Descarga","Estabilidad","Prueba rápida","Registro de carga")[m.ordinal] else if (m == Mode.DRAIN && target > 0) "Partial discharge" else m.label, color = Ink, fontWeight = FontWeight.Medium)
+                val selected = m == mode && !precise
+                Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) { mode = m; precise = false }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected, null); Column(Modifier.padding(start = 12.dp)) { Text(if (spanish) listOf("Descarga","Estabilidad","Prueba rápida","Registro de carga")[m.ordinal] else if (m == Mode.DRAIN && target > 0) "Partial discharge" else m.label, color = Ink, fontWeight = FontWeight.Medium)
                     Note(when(m) {
                         Mode.DRAIN -> if (target > 0) "Stops at $target% · unranked" else m.blurb
-                        Mode.STRESS -> "${if (mode == Mode.STRESS) config.repeats else stored.repeats} loops of selected tests"
+                        Mode.STRESS -> "${stored.repeats} loops of selected tests"
                         Mode.QUICK -> "One loop · about ${stored.loopSeconds / 60 + 1} min"
                         else -> m.blurb
                     }) }
                 }
+                if (m == Mode.STRESS) {
+                    Row(Modifier.fillMaxWidth().selectable(precise,role=Role.RadioButton) {
+                        mode=Mode.STRESS
+                        precise=true
+                    }.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                        RadioButton(precise,null)
+                        Column(Modifier.padding(start=12.dp)) {
+                            Text(tr("Precision Mode","Modo de precision"),color=laser,fontWeight=FontWeight.SemiBold)
+                            Note(tr("Cool between trials and compare repeatability","Enfriar entre pruebas y comparar resultados"))
+                        }
+                    }
+                }
             }
         }
-        if (mode == Mode.STRESS) Panel {
-            Toggle("Precision Mode", precise) { precise = it }
-            if (precise) {
+        if (mode == Mode.STRESS && precise) Panel {
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 Note("Reference setup  /  1. Choose your normal workload. 2. Unplug, turn off battery saver and close other apps. 3. Run the trials and save a stable mean from Results.")
                 OutlinedButton({ trial=stored.copy(startC=33,repeats=5,restSec=300,shuffle=false) }) { Text("Use reference settings") }
                 OutlinedButton({ trial=stored.copy(startC=32,repeats=10,restSec=1800,pauseAt=minOf(42,stored.pauseAt)) }) { Text("Long session / 30 min rests") }

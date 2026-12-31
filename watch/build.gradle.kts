@@ -3,6 +3,7 @@ plugins { id("com.android.application") }
 android {
     namespace = "app.flatline.watch"
     compileSdk = 36
+    sourceSets.getByName("main").assets.srcDir("../app/src/main/assets/licenses")
     defaultConfig {
         applicationId = "app.flatline.watch"
         minSdk = 30

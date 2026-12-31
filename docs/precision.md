@@ -5,7 +5,7 @@ This branch is an experimental build. Use the latest public release for ordinary
 ## A reproducible run
 
 1. Select tests and brightness in **Settings**. Keep the phone unplugged, visible and on the same power profile. Disable battery saver and let background work finish.
-2. On Home select **Stability loop → Precision Mode**. The reference preset collects five trials at or below 33 °C with five minutes between loops. The long preset collects ten with 30-minute rests. The screen stays awake. Only run extended loads while you can supervise the phone.
+2. On Home select **Precision Mode**. The reference preset collects five trials at or below 33 °C with five minutes between loops. The long preset collects ten with 30-minute rests. The screen stays awake. Only run extended loads while you can supervise the phone.
 3. Choose 3, 5 or 10 repetitions. With shuffle enabled the loop number seeds the phase order, so another run using the same build gets the same sequence. Leave it off to measure a fixed sequence.
 4. Start. Each trial waits for a fresh visible sample, low Android thermal pressure, a positive battery temperature at or below the ceiling and the minimum rest time. The session stops at 15% charge, on charger connection or after 30 extra minutes waiting per trial. Existing thermal cutoffs still apply. Battery temperature is a proxy for device temperature.
 5. Inspect the result before saving it as reference A. Change one external condition, such as cooling or firmware, then repeat for B. The local reference uses identical settings, model, score version and baseline values. It does not recalibrate official rankings.
