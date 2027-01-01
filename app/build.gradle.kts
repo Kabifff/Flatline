@@ -13,8 +13,8 @@ android {
         applicationId = "app.flatline"
         minSdk = 30
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.6.0"
         buildConfigField("String", "LEADERBOARD_URL", "\"${leaderboard.trimEnd('/')}\"")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         externalNativeBuild { cmake { arguments += "-DANDROID_STL=c++_static" } }

@@ -44,7 +44,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-private sealed interface Screen { data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen; data object History : Screen; data object Board : Screen; data object Update : Screen; data object Lab : Screen }
+private sealed interface Screen { data object Catalyst : Screen; data object Home : Screen; data class Result(val id: String) : Screen; data object Custom : Screen; data object Phone : Screen; data object Display : Screen; data object History : Screen; data object Board : Screen; data object Update : Screen; data object Lab : Screen }
 
 internal fun hm(min: Double) = min.roundToInt().let { "${it / 60}h ${"%02d".format(it % 60)}m" }
 internal fun num(v: Double) = if (v == 0.0) "0" else if (v >= 100) "%,.0f".format(v) else if (v >= 10) "%.1f".format(v) else "%.2f".format(v)
@@ -70,6 +70,7 @@ internal fun device(r: RunData) = r.header.optString("device")
                 Screen.Custom -> CustomScreen(store, { screen = Screen.Update }) { screen = Screen.Home }
                 Screen.Update -> UpdateScreen(store) { screen = Screen.Custom }
                 Screen.Lab -> LabScreen(act, store) { screen = Screen.Home }
+                Screen.Catalyst -> Catalyst(act,store) { screen=Screen.Home }
                 Screen.Phone -> PhoneScreen { screen = Screen.Home }
                 Screen.Display -> DisplayTest { screen = Screen.Home }
                 Screen.History -> HistoryScreen(act, store) { screen = Screen.Home }
@@ -191,6 +192,7 @@ private fun checks(act: MainActivity): List<Ready> {
             Button({ go(Screen.Lab) }, Modifier.weight(1f)) { Text(tr("Lab","Laboratorio")) }
             OutlinedButton({ go(Screen.Custom) }, Modifier.weight(1f)) { Text(tr("Settings","Ajustes")) }
         }
+        OutlinedButton({go(Screen.Catalyst)},Modifier.fillMaxWidth()) { Text("Catalyst  /  Research Mode") }
         broken?.let { r ->
             Panel {
                 Text("A test was interrupted", color = Ink, fontWeight = FontWeight.SemiBold); Note("The app closed at ${r.samples.lastOrNull()?.level ?: "?"}% battery. Continue where it left off, or keep what was measured.")
@@ -297,10 +299,14 @@ private fun checks(act: MainActivity): List<Ready> {
             Text(if (s.cooling) "Paused to cool down" else l.phase?.label ?: "Starting", color = Amber, fontSize = 15.sp)
             Pair2("Running for", hm(min)); Pair2("Loop", if (l.mode == Mode.STRESS) "${l.loop} of ${l.config.repeats}" else "${l.loop}")
             Pair2("Battery", "${s.batC} °C"); Pair2("Power", if (s.ma > 0) "%.1f W".format(s.mv * s.ma / 1e6) else "Not reported")
+            if (l.config.scienceOnly) {
+                Note("${l.scienceUnits} complete  /  ${l.config.threads} CPU workers")
+                ResearchTrace(l.phase==Phase.GRAVITY,l.scienceUnits)
+            }
             if (l.config.startC == 0) LiveInstruments(l, now)
             else if (l.phase == null) Note("Resting until the phone is visible, thermal pressure is low and battery is at or below ${l.config.startC} C.")
             if (!l.config.sweep && l.loopScores.size > 1) Pair2("Speed vs first loop", "${(l.loopScores.last() / l.loopScores.first() * 100).roundToInt()}%")
-            if (s.plugged) Text("Unplug the charger: this run is now unranked", color = Amber, fontSize = 13.sp)
+            if (s.plugged && !l.config.scienceOnly) Text("Unplug the charger: this run is now unranked", color = Amber, fontSize = 13.sp)
             OutlinedButton({ ask = true }) { Text(tr("Stop test","Detener prueba")) }
         }
     }
@@ -333,6 +339,10 @@ private fun checks(act: MainActivity): List<Ready> {
     var cmp by remember { mutableStateOf<Pair<RunData, Summary>?>(null) }; var pick by remember { mutableStateOf(false) }; var table by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.csv(r).toByteArray()) } } }
     val saveJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> u?.let { ctx.contentResolver.openOutputStream(it)?.use { o -> o.write(store.json(r, s).toByteArray()) } } }
+    if (r.config.scienceOnly) {
+        ScienceResult(r,s,back,{saveJson.launch("$id.json")},{store.delete(id);back()})
+        return
+    }
     if (r.mode == Mode.RECHARGE) { RechargeResult(store, r, back); return }
     Page(r.title, back) {
         if (r.config.sweep) Panel {

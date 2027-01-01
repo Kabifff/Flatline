@@ -81,5 +81,22 @@ try:
     else:
         (out / "timeout.png").write_bytes(adb("exec-out", "screencap", "-p"))
         raise RuntimeError("No precision result")
+    adb("shell", "input", "keyevent", "4")
+    capture("Catalyst  /  Research Mode", "science-home", True)
+    capture("Contribute", "science-options", True)
+    capture("Open or get BOINC", "contribute")
+    adb("shell", "am", "force-stop", "app.flatline")
+    adb("shell", "am", "start", "-W", "-n", "app.flatline/.MainActivity",
+        "-a", "app.flatline.RUN", "--es", "mode", "QUICK", "--es", "phases", "TOMOGRAPHY,GRAVITY",
+        "--ei", "phaseSec", "5", "--ei", "threads", "2")
+    time.sleep(17)
+    capture("Catalyst", "science-results")
+    folder = "/sdcard/Android/data/app.flatline/files/results/"
+    latest = sorted(adb("shell", "ls", folder).decode().split())[-1]
+    result = json.loads(adb("shell", "cat", folder+latest))
+    work = [e["detail"].split("|") for e in result["events"] if e["kind"]=="science"]
+    assert [w[0] for w in work] == ["TOMOGRAPHY", "GRAVITY"], result["events"]
+    assert all(int(w[1])>0 for w in work)
+    assert result["score"] is None and not result["ranked"]
 finally:
     adb("shell", "dumpsys", "battery", "reset")

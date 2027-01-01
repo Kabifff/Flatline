@@ -14,6 +14,7 @@ enum class Phase(val label: String, val everyday: Boolean = false) {
     VULKAN("3D scene (Vulkan)"), RAYS("Ray tracing"), MEMORY("Memory"), STORAGE("Storage and database"), AI("AI on CPU"),
     VIDEO("Video encode and decode"), WEB("Web pages"), WORK("Everyday work"), BURN("Everything at once"), VERIFY("Error check"),
     GAME("Game at 60 fps", true), PLAYBACK("Video playback", true), CAMERA("Camera recording", true), BROWSE("Reading web pages", true),
+    TOMOGRAPHY("CT reconstruction", true), GRAVITY("Stellar gravity", true),
     LIGHT("Light app use", true), IDLE("Screen on, idle", true),
 }
 
@@ -45,6 +46,7 @@ data class Config(
     val scene: Int = 0,
     val cap: Int = 60,
     val sweep: Boolean = false,
+    val requirePower: Boolean = false,
 ) {
     val renderWidth get() = if (width > 0) width else renderHeight * 16 / 9
     val loopSeconds get() = phaseSec * (phases.size + if (Phase.BURN in phases) 1 else 0)
@@ -54,6 +56,7 @@ data class Config(
 
     fun toJson() = JSONObject().put("phaseSec", phaseSec).put("renderHeight", renderHeight).put("brightnessPct", brightnessPct)
         .put("stopAt", stopAt).put("pauseAt", pauseAt).put("repeats", repeats).put("width", width).put("neon", neon)
+        .apply { if (requirePower) put("requirePower",true) }
         .apply { if (sweep) put("sweep",true) }
         .apply { if (scene != 0 || cap != 60) put("scene",scene).put("cap",cap) }
         .apply { if (startC > 0) put("startC", startC).put("restSec", restSec).put("shuffle", shuffle) }
@@ -74,7 +77,7 @@ data class Config(
                 o.optInt("startC").takeIf { it in 25..37 } ?: 0,
                 o.optInt("restSec",60).coerceIn(0,1800), o.optBoolean("shuffle"),
                 o.optInt("scene").takeIf { it in scenes.indices } ?: 0,
-                o.optInt("cap",60).takeIf { it in listOf(0,30,60,90,120) } ?: 60, o.optBoolean("sweep"),
+                o.optInt("cap",60).takeIf { it in listOf(0,30,60,90,120) } ?: 60, o.optBoolean("sweep"), o.optBoolean("requirePower"),
             )
         }
     }
@@ -136,7 +139,7 @@ class RunData(val header: JSONObject, val samples: List<Sample>, val measures: L
     val config: Config get() = Config.fromJson(header.optJSONObject("config") ?: JSONObject())
     val bootCount: Int get() = header.optInt("boot", -1)
     val profile: Profile get() = config.profile
-    val title: String get() = if (config.sweep) "Resolution sweep" else if (config.startC>0) "Precision" else if (mode == Mode.DRAIN && config.stopAt > 0) "Drain to ${config.stopAt}% · ${profile.label}" else if (mode == Mode.DRAIN) "${mode.label} · ${profile.label}" else mode.label
+    val title: String get() = if (config.scienceOnly) "Catalyst" else if (config.sweep) "Resolution sweep" else if (config.startC>0) "Precision" else if (mode == Mode.DRAIN && config.stopAt > 0) "Drain to ${config.stopAt}% · ${profile.label}" else if (mode == Mode.DRAIN) "${mode.label} · ${profile.label}" else mode.label
     val wall: Long get() = header.optLong("wall")
     val ended: String? get() = events.lastOrNull { it.kind == "end" }?.detail
 

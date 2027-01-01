@@ -35,6 +35,8 @@ The preview includes the 0.3 updater. The public download below tracks the lates
 
 Explore [Precision Mode, graphics studio and the desktop console](docs/precision.md) in the 0.5.0 development build. The download below follows the latest published release.
 
+Try [Catalyst Research Mode](docs/catalyst.md) in the 0.6.0 development build for offline CT reconstruction and stellar gravity CPU benchmarks, or open BOINC to volunteer for research.
+
 Read the [measurement guide](docs/methodology.md) before comparing devices.
 
 ## 📲 Download

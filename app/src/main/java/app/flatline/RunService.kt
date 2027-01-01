@@ -18,13 +18,14 @@ import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.exp
 import kotlin.math.ln
 
-data class Live(val id: String, val mode: Mode, val config: Config, val sample: Sample, val phase: Phase?, val loop: Int, val startedEl: Long, val loopScores: List<Double>)
+data class Live(val id: String, val mode: Mode, val config: Config, val sample: Sample, val phase: Phase?, val loop: Int, val startedEl: Long, val loopScores: List<Double>, val scienceUnits: Long = 0)
 
 /** Runs the test loop. The journal on disk is the only state that has to survive the battery dying. */
 class RunService : Service() {
@@ -93,6 +94,10 @@ class RunService : Service() {
             live.value = Live(id, mode, cfg, takeSample(), null, firstLoop, old?.samples?.firstOrNull()?.el ?: now(), emptyList())
             runCatching { PulseWidget.refresh(this,live.value) }
             sampler = Thread({ sampleLoop() }, "sampler").apply { start() }
+            if (cfg.science && !scienceAllowed(cfg,live.value!!.sample)) {
+                event("science_stop","Check external power, battery reserve and temperature")
+                stop()
+            }
             if (mode == Mode.DRAIN && cfg.stopAt > 0 && live.value!!.sample.level <= cfg.stopAt) {
                 targetReached = true
                 stop()
@@ -149,9 +154,9 @@ class RunService : Service() {
             try {
                 val level = live.value?.sample?.level ?: 100
                 val charging = live.value?.mode == Mode.RECHARGE
-                Thread.sleep(if (charging) 10_000 else if (level <= 3) 2000 else 5000)
+                Thread.sleep(if (charging) 10_000 else if (live.value?.config?.science == true) 1000 else if (level <= 3) 2000 else 5000)
                 val s = takeSample()
-                live.value = live.value?.copy(sample = s)
+                live.update { it?.copy(sample = s) }
                 if (live.value?.config?.startC == 0) runCatching {
                     val l=live.value ?: return@runCatching
                     PulseWidget.refresh(this,l)
@@ -174,6 +179,11 @@ class RunService : Service() {
                 }
                 if (charging) continue
                 val run = live.value ?: continue
+                if (run.config.science && !scienceAllowed(run.config,s)) {
+                    event("science_stop","Power requirement, reserve or thermal limit reached")
+                    stop()
+                    return
+                }
                 if (run.config.startC > 0 && (s.level <= 15 || s.plugged)) {
                     event("precision_abort", "Battery reserve or connected charger")
                     stop()
@@ -237,9 +247,14 @@ class RunService : Service() {
             // A phase cut short by the heat cut-off is thrown away and measured again.
             while (!stopping) {
                 awaitCool(); if (stopping) return
-                live.value = live.value?.copy(phase = phase, loop = loop)
+                live.value = live.value?.copy(phase = phase, loop = loop, scienceUnits = 0)
                 val began = now()
-                val r = try { runPhase(phase, cfg) } catch (e: Exception) { Log.e("Flatline", "$phase failed", e); event("phase_failed", "$phase: $e"); emptyMap() }
+                val r = try { runPhase(phase, cfg) } catch (e: Exception) {
+                    Log.e("Flatline", "$phase failed", e)
+                    event("phase_failed", "$phase: $e")
+                    if (phase in sciencePhases) stop()
+                    emptyMap()
+                }
                 event("phase", "$loop|${phase.name}|${now() - began}|${if (halted()) "interrupted" else "complete"}")
                 if (halted()) continue
                 if (r.isEmpty() && Metric.entries.any { it.phase == phase }) event("skipped", phase.name)
@@ -252,7 +267,7 @@ class RunService : Service() {
         val base = store.baseline(cfg.profile); val w = got.keys.sumOf { it.weight }
         if (w > 0) { val x = 1000 * exp(got.entries.sumOf { (m, v) -> ln(Scoring.ratio(m, v, base.values.getValue(m))) * m.weight } / w); live.value = live.value?.let { it.copy(loopScores = it.loopScores + x) } }
         // With nothing measurable (for example only GPU tests while in the background) don't spin.
-        else Thread.sleep(1000)
+        else if (!cfg.scienceOnly) Thread.sleep(1000)
     }
 
     private fun geo(xs: List<Double>) = if (xs.any { it <= 0 }) -1.0 else exp(xs.sumOf { ln(it) } / xs.size)
@@ -260,6 +275,13 @@ class RunService : Service() {
     private fun runPhase(p: Phase, cfg: Config): Map<Metric, Double> {
         val ms = cfg.phaseSec * 1000; val th = if (cfg.threads > 0) cfg.threads else Runtime.getRuntime().availableProcessors()
         return when (p) {
+            Phase.TOMOGRAPHY, Phase.GRAVITY -> {
+                val reading=Science.measure(p,th,ms,::halted) { count ->
+                    live.update { it?.copy(scienceUnits=count) }
+                }
+                if(reading!=null) event("science","${p.name}|${reading.units}|${reading.seconds}|${reading.workers}")
+                emptyMap()
+            }
             Phase.CPU_SINGLE -> mapOf(Metric.CPU_SINGLE to geo((0..4).map { Native.cpu(it, 1, ms / 5) }))
             Phase.CPU_MULTI -> mapOf(Metric.CPU_MULTI to geo((0..4).map { Native.cpu(it, th, ms / 5) }))
             Phase.GPU_SCENE -> gpu(Gpu.Job.SCENE, ms, cfg)?.let { Gpu.fps(it) }?.let { mapOf(Metric.GPU_SCENE to it.first, Metric.GPU_LOW to it.second) }.orEmpty()
